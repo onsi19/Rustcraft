@@ -5,13 +5,19 @@ use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, CullFace, Equatio
 use std::collections::{HashMap, HashSet};
 
 
-// ---------- Sonidos procedurales (sin assets) ----------
+// ---------- Sonidos procedurales (sin assets, por material) ----------
 struct Sounds {
     break_snd: Sound,
     place_snd: Sound,
     step_snd: Sound,
     jump_snd: Sound,
     click_snd: Sound,
+    stone_snd: Sound,
+    wood_snd: Sound,
+    sand_snd: Sound,
+    glass_snd: Sound,
+    splash_snd: Sound,
+    hurt_snd: Sound,
 }
 
 #[derive(Clone)]
@@ -121,23 +127,117 @@ fn synth_click() -> Vec<f32> {
     for i in 0..n { let t=i as f32/rate; let env=(1.0-t/dur).max(0.0).powf(5.0); let sine=(t*800.0*std::f32::consts::TAU).sin(); out.push(sine*env*0.5); }
     out
 }
+fn synth_stone() -> Vec<f32> {
+    let rate=44100.0f32; let dur=0.11; let n=(dur*rate) as usize; let mut rng=24680u32; let mut lp=0.0f32; let mut out=Vec::with_capacity(n);
+    for i in 0..n {
+        let t=i as f32/rate; let env=(1.0-t/dur).max(0.0).powf(3.8);
+        rng=rng.wrapping_mul(1103515245).wrapping_add(12345);
+        let noise=((rng>>16) as i16) as f32/32768.0;
+        lp=lp*0.6+noise*0.4;
+        let clack=(t*340.0*std::f32::consts::TAU).sin()*0.35;
+        out.push((lp*0.55+clack)*env*0.85);
+    }
+    out
+}
+fn synth_wood() -> Vec<f32> {
+    let rate=44100.0f32; let dur=0.12; let n=(dur*rate) as usize; let mut rng=13579u32; let mut lp=0.0f32; let mut out=Vec::with_capacity(n);
+    for i in 0..n {
+        let t=i as f32/rate; let env=(1.0-t/dur).max(0.0).powf(3.2);
+        rng=rng.wrapping_mul(1103515245).wrapping_add(12345);
+        let noise=((rng>>16) as i16) as f32/32768.0;
+        lp=lp*0.82+noise*0.18;
+        let thump=(t*165.0*std::f32::consts::TAU).sin()*0.55;
+        out.push((lp*0.3+thump)*env*0.85);
+    }
+    out
+}
+fn synth_sand() -> Vec<f32> {
+    let rate=44100.0f32; let dur=0.15; let n=(dur*rate) as usize; let mut rng=97531u32; let mut hp=0.0f32; let mut prev=0.0f32; let mut out=Vec::with_capacity(n);
+    for i in 0..n {
+        let t=i as f32/rate; let env=(1.0-t/dur).max(0.0).powf(1.8);
+        rng=rng.wrapping_mul(1103515245).wrapping_add(12345);
+        let noise=((rng>>16) as i16) as f32/32768.0;
+        hp = 0.65 * (hp + noise - prev); prev = noise;
+        out.push(hp*env*0.42);
+    }
+    out
+}
+fn synth_glass() -> Vec<f32> {
+    let rate=44100.0f32; let dur=0.18; let n=(dur*rate) as usize; let mut out=Vec::with_capacity(n);
+    for i in 0..n {
+        let t=i as f32/rate; let env=(1.0-t/dur).max(0.0).powf(3.0);
+        let s1=(t*1820.0*std::f32::consts::TAU).sin();
+        let s2=(t*2710.0*std::f32::consts::TAU).sin()*0.6;
+        let s3=(t*3950.0*std::f32::consts::TAU).sin()*0.3;
+        out.push((s1+s2+s3)*env*0.28);
+    }
+    out
+}
+fn synth_splash() -> Vec<f32> {
+    let rate=44100.0f32; let dur=0.28; let n=(dur*rate) as usize; let mut rng=86420u32; let mut lp=0.0f32; let mut out=Vec::with_capacity(n);
+    for i in 0..n {
+        let t=i as f32/rate; let env=((t/0.025).min(1.0)) * (1.0-t/dur).max(0.0).powf(1.6);
+        rng=rng.wrapping_mul(1103515245).wrapping_add(12345);
+        let noise=((rng>>16) as i16) as f32/32768.0;
+        lp=lp*0.72+noise*0.28;
+        out.push(lp*env*0.65);
+    }
+    out
+}
+fn synth_hurt() -> Vec<f32> {
+    let rate=44100.0f32; let dur=0.16; let n=(dur*rate) as usize; let mut phase=0.0f32; let mut out=Vec::with_capacity(n);
+    for i in 0..n {
+        let t=i as f32/rate; let env=(1.0-t/dur).max(0.0).powf(2.0);
+        let freq=190.0 - 95.0*(t/dur);
+        phase += freq/rate;
+        out.push((phase*std::f32::consts::TAU).sin()*env*0.7);
+    }
+    out
+}
 async fn load_sounds() -> Option<Sounds> {
     let break_snd = load_sound_from_bytes(&make_wav(&synth_break(), 44100)).await.ok()?;
     let place_snd = load_sound_from_bytes(&make_wav(&synth_place(), 44100)).await.ok()?;
     let step_snd  = load_sound_from_bytes(&make_wav(&synth_step(),  44100)).await.ok()?;
     let jump_snd  = load_sound_from_bytes(&make_wav(&synth_jump(),  44100)).await.ok()?;
     let click_snd = load_sound_from_bytes(&make_wav(&synth_click(), 44100)).await.ok()?;
-    Some(Sounds { break_snd, place_snd, step_snd, jump_snd, click_snd })
+    let stone_snd = load_sound_from_bytes(&make_wav(&synth_stone(), 44100)).await.ok()?;
+    let wood_snd  = load_sound_from_bytes(&make_wav(&synth_wood(),  44100)).await.ok()?;
+    let sand_snd  = load_sound_from_bytes(&make_wav(&synth_sand(),  44100)).await.ok()?;
+    let glass_snd = load_sound_from_bytes(&make_wav(&synth_glass(), 44100)).await.ok()?;
+    let splash_snd= load_sound_from_bytes(&make_wav(&synth_splash(),44100)).await.ok()?;
+    let hurt_snd  = load_sound_from_bytes(&make_wav(&synth_hurt(),  44100)).await.ok()?;
+    Some(Sounds { break_snd, place_snd, step_snd, jump_snd, click_snd, stone_snd, wood_snd, sand_snd, glass_snd, splash_snd, hurt_snd })
 }
 fn play_sfx(sounds: Option<&Sounds>, pick: fn(&Sounds) -> &Sound, volume: f32) {
     if let Some(s) = sounds { play_sound(pick(s), PlaySoundParams { looped: false, volume }); }
+}
+fn play_material_sfx(sounds: Option<&Sounds>, block: u8, volume: f32) {
+    let pick: fn(&Sounds) -> &Sound = match block {
+        STONE|COBBLE|BRICK|BEDROCK|COAL_ORE|IRON_ORE|GOLD_ORE|DIAMOND_ORE|OBSIDIAN|FURNACE => |s| &s.stone_snd,
+        WOOD|PLANKS|CRAFTING_TABLE => |s| &s.wood_snd,
+        SAND|GRAVEL|SNOW => |s| &s.sand_snd,
+        GLASS => |s| &s.glass_snd,
+        TORCH|FLOWER_RED|FLOWER_YELLOW|TALL_GRASS => |s| &s.place_snd,
+        _ => |s| &s.break_snd,
+    };
+    play_sfx(sounds, pick, volume);
 }
 const CS: i32 = 16;      // chunk size x/z
 const CH: i32 = 64;      // world height
 const DEFAULT_RENDER_DIST: i32 = 5; // chunks radius
 const WORLD_SEED: u32 = 1337;
+const WORLD_SLOTS: [&str; 3] = ["world.dat", "world_2.dat", "world_3.dat"];
+const WORLD_SLOT_LABELS: [&str; 3] = ["Mundo 1", "Mundo 2", "Mundo 3"];
 
 fn world_seed() -> u32 { WORLD_SEED }
+fn random_seed() -> u32 {
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(1337);
+    let mixed = t.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    ((mixed >> 32) as u32).max(1)
+}
 
 // --- Sandbox constants ---
 const CREATIVE_WALK_SPEED: f32 = 10.0;
@@ -176,27 +276,94 @@ const DIAMOND_ORE: u8 = 19;
 const CACTUS: u8 = 20;
 const TORCH: u8 = 21;
 const CRAFTING_TABLE: u8 = 22;
+const FURNACE: u8 = 23;
+const FLOWER_RED: u8 = 24;
+const FLOWER_YELLOW: u8 = 25;
+const TALL_GRASS: u8 = 26;
+// Items no colocables (lingotes, gemas y herramientas)
+const IRON_INGOT: u8 = 27;
+const GOLD_INGOT: u8 = 28;
+const DIAMOND: u8 = 29;
+const WOOD_PICKAXE: u8 = 30;
+const STONE_PICKAXE: u8 = 31;
+const IRON_PICKAXE: u8 = 32;
+const DIAMOND_PICKAXE: u8 = 33;
+const WOOD_AXE: u8 = 34;
+const STONE_AXE: u8 = 35;
+const WOOD_SHOVEL: u8 = 36;
+const STONE_SHOVEL: u8 = 37;
 
 // Alias usados por el inventario sandbox
 const LOG: u8 = WOOD;
 const PLANK: u8 = PLANKS;
 
-const BLOCK_NAMES: [&str; 23] = ["Aire","Pasto","Tierra","Piedra","Arena","Madera","Hojas","Tablas","Ladrillo","Cristal","Agua","Bedrock","Adoquin","Mena carbon","Mena hierro","Grava","Nieve","Obsidiana","Mena oro","Mena diamante","Cactus","Antorcha","Mesa de crafteo"];
-
-// Todos los bloques seleccionables desde la paleta creativa.
-const ALL_BLOCKS: [u8; 20] = [
-    GRASS, DIRT, STONE, SAND, COBBLE, PLANK, LEAVES, GLASS, BRICK,
-    LOG, CACTUS, TORCH, WATER, CRAFTING_TABLE,
-    SNOW, OBSIDIAN, COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE,
+const BLOCK_NAMES: [&str; 38] = [
+    "Aire","Pasto","Tierra","Piedra","Arena","Madera","Hojas","Tablas","Ladrillo","Cristal","Agua","Bedrock",
+    "Adoquin","Mena carbon","Mena hierro","Grava","Nieve","Obsidiana","Mena oro","Mena diamante","Cactus","Antorcha","Mesa de crafteo",
+    "Horno","Flor roja","Flor amarilla","Hierba alta",
+    "Lingote hierro","Lingote oro","Diamante",
+    "Pico madera","Pico piedra","Pico hierro","Pico diamante",
+    "Hacha madera","Hacha piedra","Pala madera","Pala piedra",
 ];
+
+// Todos los bloques/items seleccionables desde la paleta creativa.
+const ALL_BLOCKS: [u8; 28] = [
+    GRASS, DIRT, STONE, SAND, COBBLE, PLANK, LEAVES, GLASS, BRICK,
+    LOG, CACTUS, TORCH, WATER, CRAFTING_TABLE, FURNACE,
+    SNOW, OBSIDIAN, COAL_ORE, IRON_ORE, GOLD_ORE, DIAMOND_ORE,
+    FLOWER_RED, FLOWER_YELLOW, TALL_GRASS,
+    WOOD_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, DIAMOND_PICKAXE,
+];
+
+#[inline]
+fn is_cross_plant(b: u8) -> bool {
+    matches!(b, FLOWER_RED | FLOWER_YELLOW | TALL_GRASS)
+}
+
+#[inline]
+fn is_placeable(b: u8) -> bool {
+    b != AIR && b <= TALL_GRASS
+}
+
+#[inline]
+fn is_tool(b: u8) -> bool {
+    b >= WOOD_PICKAXE && b <= STONE_SHOVEL
+}
+
+fn block_drop(b: u8) -> u8 {
+    match b {
+        STONE => COBBLE,
+        GRASS => DIRT,
+        DIAMOND_ORE => DIAMOND,
+        _ => b,
+    }
+}
+
+fn tool_speed_multiplier(tool: Option<u8>, target: u8) -> f32 {
+    let Some(t) = tool else { return 1.0; };
+    let is_rock = matches!(target, STONE|COBBLE|BRICK|COAL_ORE|IRON_ORE|GOLD_ORE|DIAMOND_ORE|OBSIDIAN|FURNACE);
+    let is_wood = matches!(target, WOOD|PLANKS|CRAFTING_TABLE);
+    let is_soft = matches!(target, GRASS|DIRT|SAND|GRAVEL|SNOW);
+    match t {
+        WOOD_PICKAXE if is_rock => 2.0,
+        STONE_PICKAXE if is_rock => 3.4,
+        IRON_PICKAXE if is_rock => 5.0,
+        DIAMOND_PICKAXE if is_rock => 7.2,
+        WOOD_AXE if is_wood => 2.0,
+        STONE_AXE if is_wood => 3.4,
+        WOOD_SHOVEL if is_soft => 2.2,
+        STONE_SHOVEL if is_soft => 3.6,
+        _ => 1.0,
+    }
+}
 
 fn block_hardness(b: u8) -> f32 {
     match b {
-        LEAVES | GLASS | TORCH => 0.25,
+        LEAVES | GLASS | TORCH | FLOWER_RED | FLOWER_YELLOW | TALL_GRASS => 0.20,
         SNOW => 0.30,
         GRASS | DIRT | SAND | GRAVEL | CACTUS => 0.45,
         WOOD | PLANKS | CRAFTING_TABLE => 0.85,
-        STONE | COBBLE | BRICK | COAL_ORE => 1.25,
+        STONE | COBBLE | BRICK | COAL_ORE | FURNACE => 1.25,
         IRON_ORE | GOLD_ORE => 1.55,
         DIAMOND_ORE => 1.90,
         OBSIDIAN => 3.50,
@@ -227,11 +394,12 @@ impl Inventory {
     /// Devuelve el sobrante que no entró.
     fn add(&mut self, block: u8, count: u32) -> u32 {
         let mut remaining = count;
+        let max_s = if is_tool(block) { 1 } else { MAX_STACK };
         for slot in self.slots.iter_mut() {
             if remaining == 0 { break; }
             if let Some(s) = slot {
-                if s.block == block && s.count < MAX_STACK {
-                    let take = (MAX_STACK - s.count).min(remaining);
+                if s.block == block && s.count < max_s {
+                    let take = (max_s - s.count).min(remaining);
                     s.count += take;
                     remaining -= take;
                 }
@@ -240,7 +408,7 @@ impl Inventory {
         for slot in self.slots.iter_mut() {
             if remaining == 0 { break; }
             if slot.is_none() {
-                let take = MAX_STACK.min(remaining);
+                let take = max_s.min(remaining);
                 *slot = Some(ItemStack { block, count: take });
                 remaining -= take;
             }
@@ -369,10 +537,26 @@ struct Recipe {
 
 const RECIPES: &[Recipe] = &[
     Recipe { inputs: &[(LOG, 1)], output_block: PLANK, output_count: 4 },
-    Recipe { inputs: &[(SAND, 4)], output_block: GLASS, output_count: 1 },
-    Recipe { inputs: &[(COBBLE, 4)], output_block: BRICK, output_count: 1 },
     Recipe { inputs: &[(PLANK, 2), (COAL_ORE, 1)], output_block: TORCH, output_count: 4 },
     Recipe { inputs: &[(PLANK, 4)], output_block: CRAFTING_TABLE, output_count: 1 },
+    Recipe { inputs: &[(COBBLE, 8)], output_block: FURNACE, output_count: 1 },
+    Recipe { inputs: &[(COBBLE, 4)], output_block: BRICK, output_count: 2 },
+    Recipe { inputs: &[(PLANK, 5)], output_block: WOOD_PICKAXE, output_count: 1 },
+    Recipe { inputs: &[(COBBLE, 3), (PLANK, 2)], output_block: STONE_PICKAXE, output_count: 1 },
+    Recipe { inputs: &[(IRON_INGOT, 3), (PLANK, 2)], output_block: IRON_PICKAXE, output_count: 1 },
+    Recipe { inputs: &[(DIAMOND, 3), (PLANK, 2)], output_block: DIAMOND_PICKAXE, output_count: 1 },
+    Recipe { inputs: &[(PLANK, 4)], output_block: WOOD_AXE, output_count: 1 },
+    Recipe { inputs: &[(COBBLE, 2), (PLANK, 2)], output_block: STONE_AXE, output_count: 1 },
+    Recipe { inputs: &[(PLANK, 3)], output_block: WOOD_SHOVEL, output_count: 1 },
+    Recipe { inputs: &[(COBBLE, 1), (PLANK, 2)], output_block: STONE_SHOVEL, output_count: 1 },
+];
+
+const SMELT_RECIPES: &[Recipe] = &[
+    Recipe { inputs: &[(IRON_ORE, 1), (COAL_ORE, 1)], output_block: IRON_INGOT, output_count: 1 },
+    Recipe { inputs: &[(GOLD_ORE, 1), (COAL_ORE, 1)], output_block: GOLD_INGOT, output_count: 1 },
+    Recipe { inputs: &[(SAND, 2), (COAL_ORE, 1)], output_block: GLASS, output_count: 2 },
+    Recipe { inputs: &[(COBBLE, 2), (COAL_ORE, 1)], output_block: STONE, output_count: 2 },
+    Recipe { inputs: &[(WOOD, 1), (COAL_ORE, 1)], output_block: TORCH, output_count: 2 },
 ];
 
 #[derive(Clone)]
@@ -426,7 +610,7 @@ impl World {
     }
     fn is_solid(&self, x: i32, y: i32, z: i32) -> bool {
         if y < 0 { return true; } // bedrock virtual
-        matches!(self.get(x,y,z), GRASS|DIRT|STONE|SAND|WOOD|PLANKS|LEAVES|BRICK|BEDROCK|COBBLE|COAL_ORE|IRON_ORE|GRAVEL|SNOW|OBSIDIAN|GOLD_ORE|DIAMOND_ORE|CACTUS|CRAFTING_TABLE)
+        matches!(self.get(x,y,z), GRASS|DIRT|STONE|SAND|WOOD|PLANKS|LEAVES|BRICK|GLASS|BEDROCK|COBBLE|COAL_ORE|IRON_ORE|GRAVEL|SNOW|OBSIDIAN|GOLD_ORE|DIAMOND_ORE|CACTUS|CRAFTING_TABLE|FURNACE)
     }
 
     fn ensure_chunk(&mut self, cx: i32, cz: i32) {
@@ -434,13 +618,18 @@ impl World {
         let mut chunk = Chunk::new();
         let seed = self.seed;
         let table = &self.noise_table;
-        // terrain (biomas + cuevas + menas)
+        // terrain (biomas + cuevas + menas) - cachear biomas y alturas para no recalcular ruido
+        let mut biomes = [Biome::Plains; (CS * CS) as usize];
+        let mut heights = [0i32; (CS * CS) as usize];
         for lx in 0..CS {
             for lz in 0..CS {
                 let wx = cx * CS + lx;
                 let wz = cz * CS + lz;
+                let col_i = (lx * CS + lz) as usize;
                 let biome = biome_at_enhanced(wx, wz, seed, table);
-                let h = terrain_height(wx, wz, seed, table);
+                let h = terrain_height_for_biome(wx, wz, biome, seed, table);
+                biomes[col_i] = biome;
+                heights[col_i] = h;
                 for y in 0..CH {
                     let surface = match biome {
                         Biome::Desert | Biome::Beach => SAND,
@@ -498,18 +687,30 @@ impl World {
                 }
             }
         }
-        // arboles / cactus por bioma
+        // arboles / cactus por bioma (reutilizando biomes/heights en cache)
         for lx in 2..(CS-2) {
             for lz in 2..(CS-2) {
                 let wx = cx * CS + lx;
                 let wz = cz * CS + lz;
-                let biome = biome_at_enhanced(wx, wz, seed, table);
-                let h = terrain_height(wx, wz, seed, table);
+                let col_i = (lx * CS + lz) as usize;
+                let biome = biomes[col_i];
+                let h = heights[col_i];
                 if h <= 10 || h + 7 >= CH { continue; }
                 match biome {
                     Biome::Forest | Biome::Plains => {
                         let chance = if biome == Biome::Forest { 45 } else { 120 };
-                        if hash2(wx, wz) % chance != 0 { continue; }
+                        if hash2(wx, wz) % chance != 0 {
+                            // Flores y hierba alta decorativa
+                            if chunk.get(lx, h, lz) == GRASS && h + 1 < CH && chunk.get(lx, h + 1, lz) == AIR {
+                                let fh = hash2_seeded(wx, wz, seed.wrapping_add(777)) % 100;
+                                let plant = if fh < 10 { TALL_GRASS }
+                                    else if fh < 13 { FLOWER_RED }
+                                    else if fh < 16 { FLOWER_YELLOW }
+                                    else { AIR };
+                                if plant != AIR { chunk.set(lx, h + 1, lz, plant); }
+                            }
+                            continue;
+                        }
                         if chunk.get(lx,h,lz) != GRASS { continue; }
                         let trunk_h = 4 + (hash2(wx, wz + 99) % 2) as i32;
                         for i in 1..=trunk_h { chunk.set(lx, h+i, lz, WOOD); }
@@ -780,8 +981,7 @@ fn biome_at_enhanced(wx: i32, wz: i32, seed: u32, table: &GradientTable) -> Biom
     }
 }
 
-fn terrain_height(x: i32, z: i32, seed: u32, table: &GradientTable) -> i32 {
-    let biome = biome_at_enhanced(x, z, seed, table);
+fn terrain_height_for_biome(x: i32, z: i32, biome: Biome, seed: u32, table: &GradientTable) -> i32 {
     let base = fbm2d_enhanced(x as f32 * 0.02, z as f32 * 0.02, seed.wrapping_add(1000), 4, table);
     let hills = fbm2d_enhanced(x as f32 * 0.05 + 100.0, z as f32 * 0.05 + 100.0, seed.wrapping_add(2000), 3, table);
     let n = (base * 0.7 + hills * 0.3) * 0.5 + 0.5; // 0..1
@@ -796,14 +996,20 @@ fn terrain_height(x: i32, z: i32, seed: u32, table: &GradientTable) -> i32 {
     (h as i32).clamp(3, CH - 6)
 }
 
-fn is_transparent(b: u8) -> bool { b == AIR || b == LEAVES || b == GLASS || b == WATER || b == TORCH }
+fn terrain_height(x: i32, z: i32, seed: u32, table: &GradientTable) -> i32 {
+    let biome = biome_at_enhanced(x, z, seed, table);
+    terrain_height_for_biome(x, z, biome, seed, table)
+}
 
+fn is_transparent(b: u8) -> bool {
+    matches!(b, AIR | LEAVES | GLASS | WATER | TORCH | FLOWER_RED | FLOWER_YELLOW | TALL_GRASS)
+}
 
-// ---------- Atlas de texturas (procedural, estilo 1.8 / Horizon) ----------
-const ATLAS_TILES: usize = 6;
-const ATLAS_SIZE: usize = 96;
+// ---------- Atlas de texturas (procedural, 8x8 = 64 tiles, 128x128) ----------
+const ATLAS_TILES: usize = 8;
+const ATLAS_SIZE: usize = 128;
 const TILE_PX: usize = 16;
-const TILE_COUNT: usize = 34;
+const TILE_COUNT: usize = 51;
 const TILE_GRASS_TOP: usize = 0;
 const TILE_GRASS_SIDE: usize = 1;
 const TILE_DIRT: usize = 2;
@@ -831,6 +1037,23 @@ const TILE_WATER: usize = 23;
 const TILE_BEDROCK: usize = 24;
 const TILE_CACTUS_TOP: usize = 25;
 const TILE_CRACK_BASE: usize = 26; // 26..34 (8 etapas de grietas)
+const TILE_FURNACE_SIDE: usize = 34;
+const TILE_FURNACE_FRONT: usize = 35;
+const TILE_FURNACE_TOP: usize = 36;
+const TILE_FLOWER_RED: usize = 37;
+const TILE_FLOWER_YELLOW: usize = 38;
+const TILE_TALL_GRASS: usize = 39;
+const TILE_IRON_INGOT: usize = 40;
+const TILE_GOLD_INGOT: usize = 41;
+const TILE_DIAMOND: usize = 42;
+const TILE_PICKAXE_WOOD: usize = 43;
+const TILE_PICKAXE_STONE: usize = 44;
+const TILE_PICKAXE_IRON: usize = 45;
+const TILE_PICKAXE_DIAMOND: usize = 46;
+const TILE_AXE_WOOD: usize = 47;
+const TILE_AXE_STONE: usize = 48;
+const TILE_SHOVEL_WOOD: usize = 49;
+const TILE_SHOVEL_STONE: usize = 50;
 
 fn crack_pixel(stage: usize, x: i32, y: i32) -> (u8, u8, u8, u8) {
     // Grietas radiales deterministicas desde el centro del bloque
@@ -1019,8 +1242,130 @@ fn tile_pixel(tile: usize, x: i32, y: i32) -> (u8,u8,u8,u8) {
             let c = (28 + n).clamp(0, 255) as u8;
             (c, c, c + 2, 255)
         }
+        TILE_FURNACE_SIDE => {
+            let border = x == 0 || x == 15 || y == 0 || y == 15;
+            if border { vary(82, 82, 84) }
+            else if y == 6 { vary(74, 74, 76) }
+            else {
+                let n = (hash2(x / 3, y / 3 + 300) % 24) as i32 - 12;
+                vary(118 + n, 118 + n, 120 + n)
+            }
+        }
+        TILE_FURNACE_FRONT => {
+            let border = x == 0 || x == 15 || y == 0 || y == 15;
+            let top_slot = y >= 3 && y <= 5 && x >= 3 && x <= 12;
+            let fire_box = y >= 8 && y <= 13 && x >= 4 && x <= 11;
+            if border { vary(76, 76, 78) }
+            else if top_slot { vary(30, 28, 32) }
+            else if fire_box {
+                let ember = y >= 10 && x >= 5 && x <= 10;
+                if ember && (x + y) % 2 == 0 { (252, 168, 48, 255) }
+                else if y == 12 && x >= 6 && x <= 9 { (255, 224, 110, 255) }
+                else { vary(34, 24, 24) }
+            } else {
+                vary(118, 118, 120)
+            }
+        }
+        TILE_FURNACE_TOP => {
+            let border = x == 0 || x == 15 || y == 0 || y == 15;
+            if border { vary(76, 76, 78) }
+            else {
+                let n = (hash2(x / 3, y / 3 + 310) % 26) as i32 - 13;
+                vary(116 + n, 116 + n, 118 + n)
+            }
+        }
+        TILE_FLOWER_RED => {
+            let stem = x == 7 && y >= 7 && y <= 15;
+            let leaf = (y == 12 && x == 6) || (y == 11 && x == 8);
+            let petals = (y >= 3 && y <= 6 && x >= 5 && x <= 9) && !((x == 5 || x == 9) && y == 3);
+            let core = x == 7 && y == 5;
+            if core { (42, 24, 24, 255) }
+            else if petals { vary(224, 48, 44) }
+            else if stem || leaf { vary(58, 138, 44) }
+            else { (0, 0, 0, 0) }
+        }
+        TILE_FLOWER_YELLOW => {
+            let stem = x == 8 && y >= 8 && y <= 15;
+            let leaf = (y == 13 && x == 7) || (y == 12 && x == 9);
+            let head = y >= 5 && y <= 8 && x >= 6 && x <= 10;
+            let bright = y == 5 && x >= 7 && x <= 9;
+            if bright { (255, 240, 90, 255) }
+            else if head { vary(242, 206, 36) }
+            else if stem || leaf { vary(62, 146, 48) }
+            else { (0, 0, 0, 0) }
+        }
+        TILE_TALL_GRASS => {
+            let b1 = x == 3 && y >= 7;
+            let b2 = x == 5 && y >= 5;
+            let b3 = x == 8 && y >= 4;
+            let b4 = x == 11 && y >= 6;
+            let b5 = x == 13 && y >= 9;
+            let tip = (x == 4 && y == 6) || (x == 9 && y == 5) || (x == 12 && y == 7);
+            if b1 || b2 || b3 || b4 || b5 || tip {
+                let top = if y < 8 { 22 } else { 0 };
+                vary(70 + top / 2, 142 + top, 46)
+            } else {
+                (0, 0, 0, 0)
+            }
+        }
+        TILE_IRON_INGOT => ingot_pixel(x, y, (220, 224, 232), (168, 174, 184)),
+        TILE_GOLD_INGOT => ingot_pixel(x, y, (255, 228, 86), (208, 162, 26)),
+        TILE_DIAMOND => {
+            let dx = (x - 7).abs();
+            let dy = (y - 7).abs();
+            if dx + dy <= 4 {
+                if x < 7 && y < 7 { (186, 252, 255, 255) }
+                else if dx + dy == 4 { (32, 152, 170, 255) }
+                else { vary(78, 228, 234) }
+            } else { (0, 0, 0, 0) }
+        }
+        TILE_PICKAXE_WOOD => pickaxe_pixel(x, y, (168, 128, 72)),
+        TILE_PICKAXE_STONE => pickaxe_pixel(x, y, (138, 138, 142)),
+        TILE_PICKAXE_IRON => pickaxe_pixel(x, y, (214, 220, 228)),
+        TILE_PICKAXE_DIAMOND => pickaxe_pixel(x, y, (82, 230, 236)),
+        TILE_AXE_WOOD => axe_pixel(x, y, (168, 128, 72)),
+        TILE_AXE_STONE => axe_pixel(x, y, (138, 138, 142)),
+        TILE_SHOVEL_WOOD => shovel_pixel(x, y, (168, 128, 72)),
+        TILE_SHOVEL_STONE => shovel_pixel(x, y, (138, 138, 142)),
         _ => (255,0,255,255),
     }
+}
+
+fn ingot_pixel(x: i32, y: i32, hi: (u8,u8,u8), lo: (u8,u8,u8)) -> (u8,u8,u8,u8) {
+    let body = y >= 5 && y <= 11 && x >= 2 && x <= 13 && (x + y >= 8) && (x + y <= 22);
+    if !body { return (0, 0, 0, 0); }
+    let edge = y == 5 || y == 11 || x == 2 || x == 13 || x + y == 8 || x + y == 22;
+    if edge { (lo.0 / 2 + 20, lo.1 / 2 + 20, lo.2 / 2 + 20, 255) }
+    else if y <= 7 { (hi.0, hi.1, hi.2, 255) }
+    else { (lo.0, lo.1, lo.2, 255) }
+}
+
+fn pickaxe_pixel(x: i32, y: i32, head: (u8,u8,u8)) -> (u8,u8,u8,u8) {
+    let handle = (x + y == 14 || x + y == 15) && x >= 3 && x <= 11 && y >= 4 && y <= 12;
+    let blade = (y == 2 && x >= 5 && x <= 11)
+        || (y == 3 && x >= 7 && x <= 12)
+        || (y == 4 && x >= 11 && x <= 13)
+        || (x == 13 && y >= 4 && y <= 10)
+        || (x == 12 && y >= 6 && y <= 10);
+    if blade { (head.0, head.1, head.2, 255) }
+    else if handle { (138, 96, 52, 255) }
+    else { (0, 0, 0, 0) }
+}
+
+fn axe_pixel(x: i32, y: i32, head: (u8,u8,u8)) -> (u8,u8,u8,u8) {
+    let handle = (x + y == 14 || x + y == 15) && x >= 3 && x <= 11 && y >= 4 && y <= 12;
+    let blade = y >= 2 && y <= 7 && x >= 8 && x <= 13 && (x + y <= 18) && !(x == 8 && y == 7);
+    if blade { (head.0, head.1, head.2, 255) }
+    else if handle { (138, 96, 52, 255) }
+    else { (0, 0, 0, 0) }
+}
+
+fn shovel_pixel(x: i32, y: i32, head: (u8,u8,u8)) -> (u8,u8,u8,u8) {
+    let handle = (x + y == 14 || x + y == 15) && x >= 3 && x <= 10 && y >= 5 && y <= 12;
+    let blade = x >= 10 && x <= 13 && y >= 2 && y <= 5;
+    if blade { (head.0, head.1, head.2, 255) }
+    else if handle { (138, 96, 52, 255) }
+    else { (0, 0, 0, 0) }
 }
 
 fn create_atlas() -> Texture2D {
@@ -1075,15 +1420,41 @@ fn block_tile(block: u8, normal_y: i32) -> usize {
         CACTUS => if normal_y != 0 { TILE_CACTUS_TOP } else { TILE_CACTUS },
         TORCH => TILE_TORCH,
         CRAFTING_TABLE => if normal_y > 0 { TILE_CRAFTING_TOP } else { TILE_CRAFTING_SIDE },
+        FURNACE => if normal_y != 0 { TILE_FURNACE_TOP } else { TILE_FURNACE_SIDE },
         GLASS => TILE_GLASS,
         WATER => TILE_WATER,
         BEDROCK => TILE_BEDROCK,
+        FLOWER_RED => TILE_FLOWER_RED,
+        FLOWER_YELLOW => TILE_FLOWER_YELLOW,
+        TALL_GRASS => TILE_TALL_GRASS,
+        IRON_INGOT => TILE_IRON_INGOT,
+        GOLD_INGOT => TILE_GOLD_INGOT,
+        DIAMOND => TILE_DIAMOND,
+        WOOD_PICKAXE => TILE_PICKAXE_WOOD,
+        STONE_PICKAXE => TILE_PICKAXE_STONE,
+        IRON_PICKAXE => TILE_PICKAXE_IRON,
+        DIAMOND_PICKAXE => TILE_PICKAXE_DIAMOND,
+        WOOD_AXE => TILE_AXE_WOOD,
+        STONE_AXE => TILE_AXE_STONE,
+        WOOD_SHOVEL => TILE_SHOVEL_WOOD,
+        STONE_SHOVEL => TILE_SHOVEL_STONE,
         _ => TILE_STONE,
     }
 }
 
+fn block_tile_face(block: u8, normal: (i32, i32, i32)) -> usize {
+    if block == FURNACE && normal == (0, 0, 1) {
+        return TILE_FURNACE_FRONT;
+    }
+    block_tile(block, normal.1)
+}
+
 fn draw_block_icon(atlas: &Texture2D, block: u8, x: f32, y: f32, size: f32) {
-    let tile = block_tile(block, if block == GRASS || block == CRAFTING_TABLE || block == WOOD || block == CACTUS { 0 } else { 1 });
+    let tile = if block == FURNACE {
+        TILE_FURNACE_FRONT
+    } else {
+        block_tile(block, if block == GRASS || block == CRAFTING_TABLE || block == WOOD || block == CACTUS { 0 } else { 1 })
+    };
     let (u0, v0, u1, v1) = tile_uv(tile);
     let src = Rect::new(
         u0 * ATLAS_SIZE as f32,
@@ -1096,7 +1467,9 @@ fn draw_block_icon(atlas: &Texture2D, block: u8, x: f32, y: f32, size: f32) {
         dest_size: Some(Vec2::new(size, size)),
         ..Default::default()
     });
-    draw_rectangle_lines(x, y, size, size, 1.0, Color::new(0.0, 0.0, 0.0, 0.45));
+    if is_placeable(block) && !is_cross_plant(block) && block != TORCH {
+        draw_rectangle_lines(x, y, size, size, 1.0, Color::new(0.0, 0.0, 0.0, 0.45));
+    }
 }
 
 fn face_shade(normal: (i32,i32,i32)) -> f32 {
@@ -1136,6 +1509,7 @@ attribute vec4 normal;
 
 varying lowp vec2 uv;
 varying lowp vec4 color;
+varying lowp float v_torch;
 varying highp vec3 v_world_pos;
 
 uniform mat4 Model;
@@ -1146,6 +1520,7 @@ void main() {
     v_world_pos = wp.xyz;
     gl_Position = Projection * wp;
     color = color0 / 255.0;
+    v_torch = normal.w;
     uv = texcoord;
 }
 "#;
@@ -1155,6 +1530,7 @@ precision mediump float;
 
 varying lowp vec2 uv;
 varying lowp vec4 color;
+varying lowp float v_torch;
 varying highp vec3 v_world_pos;
 
 uniform sampler2D Texture;
@@ -1166,7 +1542,12 @@ uniform vec4 SunTint;
 void main() {
     vec4 tex = texture2D(Texture, uv);
     if (tex.a < 0.15) discard;
-    vec3 lit = tex.rgb * color.rgb * SunTint.rgb;
+    vec3 sky_lit = tex.rgb * color.rgb * SunTint.rgb;
+    float flicker = 0.96 + 0.04 * sin(FogParams.w * 7.5 + v_world_pos.x * 2.1 + v_world_pos.z * 1.7);
+    vec3 torch_lit = tex.rgb * vec3(1.0, 0.78, 0.44) * (v_torch * 1.15 * flicker);
+    vec3 lit = max(sky_lit, torch_lit);
+    // Minimo de visibilidad en cuevas profundas sin antorchas
+    lit = max(lit, tex.rgb * vec3(0.05, 0.055, 0.075));
     float dist = length(v_world_pos - CamPos.xyz);
     float fog = clamp((dist - FogParams.x) / max(FogParams.y - FogParams.x, 1.0), 0.0, 1.0);
     fog = fog * fog;
@@ -1180,6 +1561,7 @@ precision mediump float;
 
 varying lowp vec2 uv;
 varying lowp vec4 color;
+varying lowp float v_torch;
 varying highp vec3 v_world_pos;
 
 uniform sampler2D Texture;
@@ -1197,7 +1579,9 @@ void main() {
     }
     vec4 tex = texture2D(Texture, sample_uv);
     if (tex.a < 0.05) discard;
-    vec3 lit = tex.rgb * color.rgb * SunTint.rgb * shimmer;
+    vec3 sky_lit = tex.rgb * color.rgb * SunTint.rgb * shimmer;
+    vec3 torch_lit = tex.rgb * vec3(1.0, 0.78, 0.44) * (v_torch * 1.05);
+    vec3 lit = max(sky_lit, torch_lit);
     float dist = length(v_world_pos - CamPos.xyz);
     float fog = clamp((dist - FogParams.x) / max(FogParams.y - FogParams.x, 1.0), 0.0, 1.0);
     fog = fog * fog;
@@ -1272,10 +1656,69 @@ fn sky_and_sun_tint(day_time: f32) -> (Color, Color, f32) {
     (sky, tint, sun)
 }
 
-#[inline]
-fn is_ao_occluder(world: &World, x: i32, y: i32, z: i32) -> bool {
-    let b = world.get(x, y, z);
-    b != AIR && !is_transparent(b)
+// ---------- Cache local de bloques (3x3 chunks -> sin HashMap en AO/luz/mesh) ----------
+const LM_PAD: i32 = 2;
+const LM_W: i32 = CS + LM_PAD * 2; // 20
+
+struct ChunkCache {
+    ox: i32,
+    oz: i32,
+    blocks: Vec<u8>,
+}
+
+impl ChunkCache {
+    fn from_world(world: &World, cx: i32, cz: i32) -> Self {
+        let ox = cx * CS - LM_PAD;
+        let oz = cz * CS - LM_PAD;
+        let mut blocks = vec![AIR; (LM_W * CH * LM_W) as usize];
+        // Copiar franja por franja directo desde los chunks vecinos (cero hashing por bloque)
+        for ncx in (cx - 1)..=(cx + 1) {
+            let x_min = (ncx * CS).max(ox);
+            let x_max = (ncx * CS + CS).min(ox + LM_W);
+            if x_min >= x_max { continue; }
+            for ncz in (cz - 1)..=(cz + 1) {
+                let Some(chunk) = world.chunks.get(&(ncx, ncz)) else { continue; };
+                let z_min = (ncz * CS).max(oz);
+                let z_max = (ncz * CS + CS).min(oz + LM_W);
+                if z_min >= z_max { continue; }
+                let row_len = (x_max - x_min) as usize;
+                let src_x0 = (x_min - ncx * CS) as usize;
+                let dst_x0 = (x_min - ox) as usize;
+                for y in 0..CH as usize {
+                    let src_y = y * (CS * CS) as usize;
+                    let dst_y = y * (LM_W * LM_W) as usize;
+                    for wz in z_min..z_max {
+                        let src_z = (wz - ncz * CS) as usize * CS as usize;
+                        let dst_z = (wz - oz) as usize * LM_W as usize;
+                        let s0 = src_y + src_z + src_x0;
+                        let d0 = dst_y + dst_z + dst_x0;
+                        blocks[d0..d0 + row_len].copy_from_slice(&chunk.blocks[s0..s0 + row_len]);
+                    }
+                }
+            }
+        }
+        Self { ox, oz, blocks }
+    }
+
+    #[inline]
+    fn get_local(&self, lx: i32, y: i32, lz: i32) -> u8 {
+        if lx < 0 || lx >= LM_W || y < 0 || y >= CH || lz < 0 || lz >= LM_W {
+            AIR
+        } else {
+            self.blocks[((y * LM_W + lz) * LM_W + lx) as usize]
+        }
+    }
+
+    #[inline]
+    fn get_world(&self, wx: i32, y: i32, wz: i32) -> u8 {
+        self.get_local(wx - self.ox, y, wz - self.oz)
+    }
+
+    #[inline]
+    fn is_ao_occluder_world(&self, wx: i32, y: i32, wz: i32) -> bool {
+        let b = self.get_world(wx, y, wz);
+        b != AIR && !is_transparent(b)
+    }
 }
 
 fn vertex_ao(side1: bool, side2: bool, corner: bool) -> f32 {
@@ -1292,7 +1735,8 @@ fn vertex_ao(side1: bool, side2: bool, corner: bool) -> f32 {
     }
 }
 
-fn corner_ao(world: &World, wx: i32, wy: i32, wz: i32, normal: (i32, i32, i32), corner: [f32; 3]) -> f32 {
+#[inline]
+fn corner_ao(cache: &ChunkCache, wx: i32, wy: i32, wz: i32, normal: (i32, i32, i32), corner: [f32; 3]) -> f32 {
     let sx = if corner[0] > 0.5 { 1 } else { -1 };
     let sy = if corner[1] > 0.5 { 1 } else { -1 };
     let sz = if corner[2] > 0.5 { 1 } else { -1 };
@@ -1302,116 +1746,435 @@ fn corner_ao(world: &World, wx: i32, wy: i32, wz: i32, normal: (i32, i32, i32), 
     let fz = wz + nz;
     let (side1, side2, diag) = if nx != 0 {
         (
-            is_ao_occluder(world, fx, fy + sy, fz),
-            is_ao_occluder(world, fx, fy, fz + sz),
-            is_ao_occluder(world, fx, fy + sy, fz + sz),
+            cache.is_ao_occluder_world(fx, fy + sy, fz),
+            cache.is_ao_occluder_world(fx, fy, fz + sz),
+            cache.is_ao_occluder_world(fx, fy + sy, fz + sz),
         )
     } else if ny != 0 {
         (
-            is_ao_occluder(world, fx + sx, fy, fz),
-            is_ao_occluder(world, fx, fy, fz + sz),
-            is_ao_occluder(world, fx + sx, fy, fz + sz),
+            cache.is_ao_occluder_world(fx + sx, fy, fz),
+            cache.is_ao_occluder_world(fx, fy, fz + sz),
+            cache.is_ao_occluder_world(fx + sx, fy, fz + sz),
         )
     } else {
         (
-            is_ao_occluder(world, fx + sx, fy, fz),
-            is_ao_occluder(world, fx, fy + sy, fz),
-            is_ao_occluder(world, fx + sx, fy + sy, fz),
+            cache.is_ao_occluder_world(fx + sx, fy, fz),
+            cache.is_ao_occluder_world(fx, fy + sy, fz),
+            cache.is_ao_occluder_world(fx + sx, fy + sy, fz),
         )
     };
     vertex_ao(side1, side2, diag)
 }
 
-fn build_chunk_mesh(world: &World, cx: i32, cz: i32, atlas: &Texture2D) -> (Vec<Mesh>, Vec<Mesh>) {
-    let mut meshes_opaque: Vec<Mesh> = Vec::new();
-    let mut meshes_trans: Vec<Mesh> = Vec::new();
-    let sections = (CH + 15) / 16;
-    for si in 0..sections {
-        let y0 = si * 16;
-        let y1 = (y0 + 16).min(CH);
-        let mut ov: Vec<Vertex> = Vec::with_capacity(2048);
-        let mut oi: Vec<u16> = Vec::with_capacity(3072);
-        let mut tv: Vec<Vertex> = Vec::with_capacity(512);
-        let mut ti: Vec<u16> = Vec::with_capacity(768);
-        let faces: [((i32,i32,i32), [f32;3], [[f32;3];4]); 6] = [
-            (( 0, 1, 0), [ 0.0, 1.0, 0.0], [[0.0,1.0,0.0],[1.0,1.0,0.0],[1.0,1.0,1.0],[0.0,1.0,1.0]]),
-            (( 0,-1, 0), [ 0.0,-1.0, 0.0], [[0.0,0.0,1.0],[1.0,0.0,1.0],[1.0,0.0,0.0],[0.0,0.0,0.0]]),
-            (( 1, 0, 0), [ 1.0, 0.0, 0.0], [[1.0,0.0,1.0],[1.0,1.0,1.0],[1.0,1.0,0.0],[1.0,0.0,0.0]]),
-            ((-1, 0, 0), [-1.0, 0.0, 0.0], [[0.0,0.0,0.0],[0.0,1.0,0.0],[0.0,1.0,1.0],[0.0,0.0,1.0]]),
-            (( 0, 0, 1), [ 0.0, 0.0, 1.0], [[0.0,0.0,1.0],[0.0,1.0,1.0],[1.0,1.0,1.0],[1.0,0.0,1.0]]),
-            (( 0, 0,-1), [ 0.0, 0.0,-1.0], [[1.0,0.0,0.0],[1.0,1.0,0.0],[0.0,1.0,0.0],[0.0,0.0,0.0]]),
-        ];
-        for lx in 0..CS {
-            for y in y0..y1 {
-                for lz in 0..CS {
-                    let wx = cx*CS + lx;
-                    let wz = cz*CS + lz;
-                    let b = world.get(wx,y,wz);
-                    if b == AIR { continue; }
-                    let (fx,fy,fz) = (wx as f32, y as f32, wz as f32);
-                    for ((nx,ny,nz), normal, corners) in faces.iter() {
-                        let nb = world.get(wx+nx, y+ny, wz+nz);
-                        if !is_transparent(nb) { continue; }
-                        if b == WATER && nb == WATER { continue; }
-                        if b == GLASS && nb == GLASS { continue; }
-                        // Hojas y antorchas usan alpha-cutout en el pase opaco (depth_write: true)
-                        // Agua y cristal van al pase translucido (depth_write: false)
-                        let is_trans_face = matches!(b, WATER|GLASS);
-                        let (verts, indices, out_meshes): (&mut Vec<Vertex>, &mut Vec<u16>, &mut Vec<Mesh>) = if is_trans_face {
-                            (&mut tv, &mut ti, &mut meshes_trans)
-                        } else {
-                            (&mut ov, &mut oi, &mut meshes_opaque)
-                        };
-                        if verts.len() + 4 > 65535 {
-                            if !indices.is_empty() {
-                                out_meshes.push(Mesh { vertices: std::mem::take(verts), indices: std::mem::take(indices), texture: Some(atlas.clone()) });
-                            }
-                        }
-                        if verts.len() + 4 > 65535 { continue; }
-                        let shade = face_shade((*nx,*ny,*nz));
-                        let tile = block_tile(b, *ny);
-                        let (u0,v0,u1,v1) = tile_uv(tile);
-                        let base = verts.len() as u16;
-                        let mut aos = [1.0f32; 4];
-                        let use_ao = !matches!(b, WATER | GLASS | TORCH);
-                        for (ci, corner) in corners.iter().enumerate() {
-                            let ao = if use_ao {
-                                corner_ao(world, wx, y, wz, (*nx, *ny, *nz), *corner)
-                            } else {
-                                1.0
-                            };
-                            aos[ci] = ao;
-                            let light_f = (shade * ao).clamp(0.0, 1.0);
-                            let light = (light_f * 255.0) as u8;
-                            // Agua: alpha=200 (0.78) activa el shimmer en el shader translucido
-                            let col = match b {
-                                WATER => [light, light, (255.0 * (0.85 + 0.15 * shade)) as u8, 200u8],
-                                GLASS => [light, light, light, 235u8],
-                                _ => [light, light, light, 255u8],
-                            };
-                            let uv = corner_uv((*nx,*ny,*nz), *corner, u0, v0, u1, v1);
-                            let y_off = if b == WATER && *ny == 1 { -0.10 } else if b == WATER && corner[1] > 0.5 && world.get(wx, y + 1, wz) != WATER { -0.10 } else { 0.0 };
-                            verts.push(Vertex {
-                                position: Vec3::new(fx+corner[0], fy+corner[1]+y_off, fz+corner[2]),
-                                uv,
-                                color: col,
-                                normal: Vec4::new(normal[0],normal[1],normal[2],0.0),
-                            });
-                        }
-                        // Flip diagonal del quad para evitar artefactos de interpolacion del AO
-                        if aos[0] + aos[2] > aos[1] + aos[3] {
-                            indices.extend_from_slice(&[base, base+2, base+1, base, base+3, base+2]);
-                        } else {
-                            indices.extend_from_slice(&[base+1, base+3, base+2, base+1, base, base+3]);
-                        }
+struct ChunkLightMap {
+    ox: i32,
+    oz: i32,
+    sky: Vec<u8>,
+    torch: Vec<u8>,
+}
+
+impl ChunkLightMap {
+    fn compute(world: &World, cache: &ChunkCache, cx: i32, cz: i32) -> Self {
+        let ox = cache.ox;
+        let oz = cache.oz;
+        let total = (LM_W * CH * LM_W) as usize;
+        let mut sky = vec![0u8; total];
+        let mut torch = vec![0u8; total];
+        let idx = |lx: i32, y: i32, lz: i32| -> usize { ((y * LM_W + lz) * LM_W + lx) as usize };
+
+        // 1) Columna de luz solar desde el cielo (solo sembrar BFS junto a sombra real)
+        let mut sky_q: Vec<(i32, i32, i32)> = Vec::new();
+        for lx in 0..LM_W {
+            for lz in 0..LM_W {
+                let mut cur = 15u8;
+                for y in (0..CH).rev() {
+                    let b = cache.get_local(lx, y, lz);
+                    if b == WATER || b == LEAVES {
+                        cur = cur.saturating_sub(2);
+                    } else if !is_transparent(b) {
+                        cur = 0;
+                    }
+                    sky[idx(lx, y, lz)] = cur;
+                    if cur == 0 {
+                        // Detener en la primera roca solida; debajo queda 0 salvo BFS desde cuevas abiertas
+                        break;
                     }
                 }
             }
         }
-        if !oi.is_empty() { meshes_opaque.push(Mesh { vertices: ov, indices: oi, texture: Some(atlas.clone()) }); }
-        if !ti.is_empty() { meshes_trans.push(Mesh { vertices: tv, indices: ti, texture: Some(atlas.clone()) }); }
+        // Sembrar solo celdas iluminadas que tengan una celda oscura transparente adyacente
+        for lx in 0..LM_W {
+            for lz in 0..LM_W {
+                for y in 0..CH {
+                    let i = idx(lx, y, lz);
+                    if sky[i] < 14 { continue; }
+                    let mut near_dark = false;
+                    for (dx, dz) in [(1,0),(-1,0),(0,1),(0,-1)] {
+                        let (nx, nz) = (lx + dx, lz + dz);
+                        if nx >= 0 && nx < LM_W && nz >= 0 && nz < LM_W {
+                            if sky[idx(nx, y, nz)] < sky[i].saturating_sub(1) && is_transparent(cache.get_local(nx, y, nz)) {
+                                near_dark = true;
+                                break;
+                            }
+                        }
+                    }
+                    if near_dark { sky_q.push((lx, y, lz)); }
+                }
+            }
+        }
+        let mut head = 0usize;
+        while head < sky_q.len() {
+            let (lx, y, lz) = sky_q[head];
+            head += 1;
+            let level = sky[idx(lx, y, lz)];
+            if level <= 2 { continue; }
+            let next_l = level - 1;
+            for (dx, dy, dz) in [(1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1)] {
+                let (nx, ny, nz) = (lx + dx, y + dy, lz + dz);
+                if nx < 0 || nx >= LM_W || ny < 0 || ny >= CH || nz < 0 || nz >= LM_W { continue; }
+                let b = cache.get_local(nx, ny, nz);
+                if !is_transparent(b) { continue; }
+                let atten = if b == WATER || b == LEAVES { 2 } else { 0 };
+                let cand = next_l.saturating_sub(atten);
+                let ni = idx(nx, ny, nz);
+                if cand > sky[ni] {
+                    sky[ni] = cand;
+                    if cand > 2 { sky_q.push((nx, ny, nz)); }
+                }
+            }
+        }
+
+        // 2) Luz calida de antorchas (omitir BFS si no hay antorchas cerca)
+        let mut torches: Vec<(i32, i32, i32)> = Vec::new();
+        for ncx in (cx - 1)..=(cx + 1) {
+            for ncz in (cz - 1)..=(cz + 1) {
+                let Some(chunk) = world.chunks.get(&(ncx, ncz)) else { continue; };
+                for (i, &b) in chunk.blocks.iter().enumerate() {
+                    if b != TORCH { continue; }
+                    let ii = i as i32;
+                    let lx = ii % CS;
+                    let lz = (ii / CS) % CS;
+                    let y = ii / (CS * CS);
+                    let wx = ncx * CS + lx;
+                    let wz = ncz * CS + lz;
+                    if wx >= ox - 14 && wx < ox + LM_W + 14 && wz >= oz - 14 && wz < oz + LM_W + 14 {
+                        torches.push((wx, y, wz));
+                    }
+                }
+            }
+        }
+        if !torches.is_empty() {
+            let mut q: Vec<(i32, i32, i32, u8)> = Vec::new();
+            for (wx, y, wz) in torches {
+                if wx >= ox && wx < ox + LM_W && wz >= oz && wz < oz + LM_W {
+                    let (lx, lz) = (wx - ox, wz - oz);
+                    torch[idx(lx, y, lz)] = 15;
+                    q.push((lx, y, lz, 15));
+                } else {
+                    let bx = wx.clamp(ox, ox + LM_W - 1);
+                    let bz = wz.clamp(oz, oz + LM_W - 1);
+                    let d = (bx - wx).abs() + (bz - wz).abs();
+                    if d < 15 && is_transparent(cache.get_world(bx, y, bz)) {
+                        let lv = (15 - d) as u8;
+                        let (lx, lz) = (bx - ox, bz - oz);
+                        let ni = idx(lx, y, lz);
+                        if lv > torch[ni] {
+                            torch[ni] = lv;
+                            q.push((lx, y, lz, lv));
+                        }
+                    }
+                }
+            }
+            let mut qh = 0usize;
+            while qh < q.len() {
+                let (lx, y, lz, lv) = q[qh];
+                qh += 1;
+                if lv <= 1 { continue; }
+                let next_l = lv - 1;
+                for (dx, dy, dz) in [(1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1)] {
+                    let (nx, ny, nz) = (lx + dx, y + dy, lz + dz);
+                    if nx < 0 || nx >= LM_W || ny < 0 || ny >= CH || nz < 0 || nz >= LM_W { continue; }
+                    if !is_transparent(cache.get_local(nx, ny, nz)) { continue; }
+                    let ni = idx(nx, ny, nz);
+                    if next_l > torch[ni] {
+                        torch[ni] = next_l;
+                        q.push((nx, ny, nz, next_l));
+                    }
+                }
+            }
+        }
+
+        Self { ox, oz, sky, torch }
     }
-    (meshes_opaque, meshes_trans)
+
+    #[inline]
+    fn sample(&self, wx: i32, y: i32, wz: i32) -> (f32, f32) {
+        if y >= CH { return (1.0, 0.0); }
+        if y < 0 { return (0.0, 0.0); }
+        let lx = wx - self.ox;
+        let lz = wz - self.oz;
+        if lx < 0 || lx >= LM_W || lz < 0 || lz >= LM_W {
+            return (1.0, 0.0);
+        }
+        let i = ((y * LM_W + lz) * LM_W + lx) as usize;
+        (self.sky[i] as f32 / 15.0, self.torch[i] as f32 / 15.0)
+    }
+}
+
+struct ChunkMeshData {
+    opaque: Vec<Mesh>,
+    trans: Vec<Mesh>,
+    center_y: f32,
+    radius: f32,
+}
+
+fn build_chunk_mesh(world: &World, cx: i32, cz: i32, atlas: &Texture2D) -> ChunkMeshData {
+    let mut meshes_opaque: Vec<Mesh> = Vec::new();
+    let mut meshes_trans: Vec<Mesh> = Vec::new();
+    let cache = ChunkCache::from_world(world, cx, cz);
+    let lightmap = ChunkLightMap::compute(world, &cache, cx, cz);
+    // Combinar todo el chunk en 1 mesh opaco y 1 translucido (4x menos draw calls)
+    let mut ov: Vec<Vertex> = Vec::with_capacity(4096);
+    let mut oi: Vec<u16> = Vec::with_capacity(6144);
+    let mut tv: Vec<Vertex> = Vec::with_capacity(512);
+    let mut ti: Vec<u16> = Vec::with_capacity(768);
+    let mut min_y = CH;
+    let mut max_y = 0i32;
+
+    let faces: [((i32,i32,i32), [f32;3], [[f32;3];4]); 6] = [
+        (( 0, 1, 0), [ 0.0, 1.0, 0.0], [[0.0,1.0,0.0],[1.0,1.0,0.0],[1.0,1.0,1.0],[0.0,1.0,1.0]]),
+        (( 0,-1, 0), [ 0.0,-1.0, 0.0], [[0.0,0.0,1.0],[1.0,0.0,1.0],[1.0,0.0,0.0],[0.0,0.0,0.0]]),
+        (( 1, 0, 0), [ 1.0, 0.0, 0.0], [[1.0,0.0,1.0],[1.0,1.0,1.0],[1.0,1.0,0.0],[1.0,0.0,0.0]]),
+        ((-1, 0, 0), [-1.0, 0.0, 0.0], [[0.0,0.0,0.0],[0.0,1.0,0.0],[0.0,1.0,1.0],[0.0,0.0,1.0]]),
+        (( 0, 0, 1), [ 0.0, 0.0, 1.0], [[0.0,0.0,1.0],[0.0,1.0,1.0],[1.0,1.0,1.0],[1.0,0.0,1.0]]),
+        (( 0, 0,-1), [ 0.0, 0.0,-1.0], [[1.0,0.0,0.0],[1.0,1.0,0.0],[0.0,1.0,0.0],[0.0,0.0,0.0]]),
+    ];
+
+    let x0 = cx * CS;
+    let z0 = cz * CS;
+    for y in 0..CH {
+        for lz in 0..CS {
+            let clz = lz + LM_PAD;
+            let wz = z0 + lz;
+            for lx in 0..CS {
+                let clx = lx + LM_PAD;
+                let b = cache.get_local(clx, y, clz);
+                if b == AIR { continue; }
+                let wx = x0 + lx;
+                if b == TORCH {
+                    if y < min_y { min_y = y; }
+                    if y + 1 > max_y { max_y = y + 1; }
+                    push_torch_mesh(wx, y, wz, &mut ov, &mut oi, atlas, &mut meshes_opaque);
+                    continue;
+                }
+                if is_cross_plant(b) {
+                    if y < min_y { min_y = y; }
+                    if y + 1 > max_y { max_y = y + 1; }
+                    let (sky_l, torch_l) = lightmap.sample(wx, y, wz);
+                    push_cross_plant(wx, y, wz, b, sky_l, torch_l, &mut ov, &mut oi, atlas, &mut meshes_opaque);
+                    continue;
+                }
+                let (fx, fy, fz) = (wx as f32, y as f32, wz as f32);
+                let mut emitted = false;
+                for ((nx,ny,nz), normal, corners) in faces.iter() {
+                    let nb = cache.get_local(clx + nx, y + ny, clz + nz);
+                    if !is_transparent(nb) { continue; }
+                    if b == WATER && nb == WATER { continue; }
+                    if b == GLASS && nb == GLASS { continue; }
+                    if b == LEAVES && nb == LEAVES { continue; }
+                    emitted = true;
+                    let is_trans_face = matches!(b, WATER|GLASS);
+                    let (verts, indices, out_meshes): (&mut Vec<Vertex>, &mut Vec<u16>, &mut Vec<Mesh>) = if is_trans_face {
+                        (&mut tv, &mut ti, &mut meshes_trans)
+                    } else {
+                        (&mut ov, &mut oi, &mut meshes_opaque)
+                    };
+                    if verts.len() + 4 > 65535 && !indices.is_empty() {
+                        out_meshes.push(Mesh { vertices: std::mem::take(verts), indices: std::mem::take(indices), texture: Some(atlas.clone()) });
+                    }
+                    if verts.len() + 4 > 65535 { continue; }
+                    let shade = face_shade((*nx,*ny,*nz));
+                    let (sky_l, torch_l) = lightmap.sample(wx + nx, y + ny, wz + nz);
+                    let tile = block_tile_face(b, (*nx, *ny, *nz));
+                    let (u0,v0,u1,v1) = tile_uv(tile);
+                    let base = verts.len() as u16;
+                    let mut aos = [1.0f32; 4];
+                    let use_ao = !matches!(b, WATER | GLASS);
+                    let water_above = b == WATER && cache.get_local(clx, y + 1, clz) != WATER;
+                    for (ci, corner) in corners.iter().enumerate() {
+                        let ao = if use_ao {
+                            corner_ao(&cache, wx, y, wz, (*nx, *ny, *nz), *corner)
+                        } else {
+                            1.0
+                        };
+                        aos[ci] = ao;
+                        let sky_mul = 0.08 + 0.92 * sky_l;
+                        let light_f = (shade * ao * sky_mul).clamp(0.0, 1.0);
+                        let light = (light_f * 255.0) as u8;
+                        let torch_v = (torch_l * shade * ao).clamp(0.0, 1.0);
+                        let col = match b {
+                            WATER => [light, light, ((0.85 + 0.15 * shade) * sky_mul * 255.0).clamp(0.0, 255.0) as u8, 200u8],
+                            GLASS => [light, light, light, 235u8],
+                            _ => [light, light, light, 255u8],
+                        };
+                        let uv = corner_uv((*nx,*ny,*nz), *corner, u0, v0, u1, v1);
+                        let y_off = if b == WATER && (*ny == 1 || (corner[1] > 0.5 && water_above)) { -0.10 } else { 0.0 };
+                        verts.push(Vertex {
+                            position: Vec3::new(fx+corner[0], fy+corner[1]+y_off, fz+corner[2]),
+                            uv,
+                            color: col,
+                            normal: Vec4::new(normal[0],normal[1],normal[2],torch_v),
+                        });
+                    }
+                    if aos[0] + aos[2] > aos[1] + aos[3] {
+                        indices.extend_from_slice(&[base, base+2, base+1, base, base+3, base+2]);
+                    } else {
+                        indices.extend_from_slice(&[base+1, base+3, base+2, base+1, base, base+3]);
+                    }
+                }
+                if emitted {
+                    if y < min_y { min_y = y; }
+                    if y + 1 > max_y { max_y = y + 1; }
+                }
+            }
+        }
+    }
+    if !oi.is_empty() { meshes_opaque.push(Mesh { vertices: ov, indices: oi, texture: Some(atlas.clone()) }); }
+    if !ti.is_empty() { meshes_trans.push(Mesh { vertices: tv, indices: ti, texture: Some(atlas.clone()) }); }
+
+    let (center_y, radius) = if min_y < max_y {
+        let half_h = (max_y - min_y) as f32 * 0.5;
+        let cy = min_y as f32 + half_h;
+        let r = (8.0 * 8.0 + 8.0 * 8.0 + half_h * half_h).sqrt() + 1.0;
+        (cy, r)
+    } else {
+        (0.0, 0.0)
+    };
+    ChunkMeshData { opaque: meshes_opaque, trans: meshes_trans, center_y, radius }
+}
+
+fn is_sphere_visible(
+    center: Vec3,
+    radius: f32,
+    eye: Vec3,
+    forward: Vec3,
+    right: Vec3,
+    up: Vec3,
+    cos_half_fov_x: f32,
+    sin_half_fov_x: f32,
+    cos_half_fov_y: f32,
+    sin_half_fov_y: f32,
+    max_dist: f32,
+) -> bool {
+    let to = center - eye;
+    let z = to.dot(forward);
+    if z < -radius || z - radius > max_dist {
+        return false;
+    }
+    let x = to.dot(right).abs();
+    if x * cos_half_fov_x - z * sin_half_fov_x > radius {
+        return false;
+    }
+    let y = to.dot(up).abs();
+    if y * cos_half_fov_y - z * sin_half_fov_y > radius {
+        return false;
+    }
+    true
+}
+
+fn push_colored_box(verts: &mut Vec<Vertex>, indices: &mut Vec<u16>, center: Vec3, size: Vec3, color: [u8; 4]) {
+    if verts.len() + 24 > 65535 { return; }
+    let hx = size.x * 0.5;
+    let hy = size.y * 0.5;
+    let hz = size.z * 0.5;
+    let (x0, x1) = (center.x - hx, center.x + hx);
+    let (y0, y1) = (center.y - hy, center.y + hy);
+    let (z0, z1) = (center.z - hz, center.z + hz);
+    let faces = [
+        [[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1]],
+        [[x0,y0,z1],[x1,y0,z1],[x1,y0,z0],[x0,y0,z0]],
+        [[x1,y0,z1],[x1,y1,z1],[x1,y1,z0],[x1,y0,z0]],
+        [[x0,y0,z0],[x0,y1,z0],[x0,y1,z1],[x0,y0,z1]],
+        [[x0,y0,z1],[x0,y1,z1],[x1,y1,z1],[x1,y0,z1]],
+        [[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z0]],
+    ];
+    for f in faces {
+        let base = verts.len() as u16;
+        for p in f {
+            verts.push(Vertex {
+                position: Vec3::new(p[0], p[1], p[2]),
+                uv: Vec2::ZERO,
+                color,
+                normal: Vec4::ZERO,
+            });
+        }
+        indices.extend_from_slice(&[base, base+2, base+1, base, base+3, base+2]);
+    }
+}
+
+fn push_torch_mesh(wx: i32, y: i32, wz: i32, verts: &mut Vec<Vertex>, indices: &mut Vec<u16>, atlas: &Texture2D, out_meshes: &mut Vec<Mesh>) {
+    if verts.len() + 24 > 65535 && !indices.is_empty() {
+        out_meshes.push(Mesh { vertices: std::mem::take(verts), indices: std::mem::take(indices), texture: Some(atlas.clone()) });
+    }
+    if verts.len() + 24 > 65535 { return; }
+    let (fx, fy, fz) = (wx as f32, y as f32, wz as f32);
+    let (u0, v0, u1, v1) = tile_uv(TILE_TORCH);
+    // Poste fino en el centro del bloque
+    let x0 = fx + 0.43; let x1 = fx + 0.57;
+    let z0 = fz + 0.43; let z1 = fz + 0.57;
+    let y0 = fy; let y1 = fy + 0.66;
+    let quads: [([[f32;3];4], f32, f32, f32, f32); 5] = [
+        // Front / Back / Left / Right (recorte central del tile de antorcha)
+        ([[x0,y0,z1],[x0,y1,z1],[x1,y1,z1],[x1,y0,z1]], u0 + (u1-u0)*0.38, v0 + (v1-v0)*0.06, u0 + (u1-u0)*0.62, v1),
+        ([[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z0]], u0 + (u1-u0)*0.38, v0 + (v1-v0)*0.06, u0 + (u1-u0)*0.62, v1),
+        ([[x1,y0,z1],[x1,y1,z1],[x1,y1,z0],[x1,y0,z0]], u0 + (u1-u0)*0.38, v0 + (v1-v0)*0.06, u0 + (u1-u0)*0.62, v1),
+        ([[x0,y0,z0],[x0,y1,z0],[x0,y1,z1],[x0,y0,z1]], u0 + (u1-u0)*0.38, v0 + (v1-v0)*0.06, u0 + (u1-u0)*0.62, v1),
+        // Llama brillante arriba
+        ([[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1]], u0 + (u1-u0)*0.42, v0 + (v1-v0)*0.12, u0 + (u1-u0)*0.58, v0 + (v1-v0)*0.26),
+    ];
+    for (pts, qu0, qv0, qu1, qv1) in quads {
+        let base = verts.len() as u16;
+        let uvs = [Vec2::new(qu0, qv1), Vec2::new(qu0, qv0), Vec2::new(qu1, qv0), Vec2::new(qu1, qv1)];
+        for (i, p) in pts.iter().enumerate() {
+            verts.push(Vertex {
+                position: Vec3::new(p[0], p[1], p[2]),
+                uv: uvs[i],
+                color: [255, 255, 255, 255],
+                normal: Vec4::new(0.0, 1.0, 0.0, 1.0), // emisivo: siempre brilla
+            });
+        }
+        indices.extend_from_slice(&[base, base+2, base+1, base, base+3, base+2]);
+    }
+}
+
+fn push_cross_plant(wx: i32, y: i32, wz: i32, block: u8, sky_l: f32, torch_l: f32, verts: &mut Vec<Vertex>, indices: &mut Vec<u16>, atlas: &Texture2D, out_meshes: &mut Vec<Mesh>) {
+    if verts.len() + 8 > 65535 && !indices.is_empty() {
+        out_meshes.push(Mesh { vertices: std::mem::take(verts), indices: std::mem::take(indices), texture: Some(atlas.clone()) });
+    }
+    if verts.len() + 8 > 65535 { return; }
+    let (fx, fy, fz) = (wx as f32, y as f32, wz as f32);
+    let tile = block_tile(block, 0);
+    let (u0, v0, u1, v1) = tile_uv(tile);
+    let c = ((0.18 + 0.82 * sky_l).clamp(0.0, 1.0) * 255.0) as u8;
+    let m = 0.14;
+    let h = if block == TALL_GRASS { 0.85 } else { 0.72 };
+    let quads = [
+        [[fx + m, fy, fz + m], [fx + m, fy + h, fz + m], [fx + 1.0 - m, fy + h, fz + 1.0 - m], [fx + 1.0 - m, fy, fz + 1.0 - m]],
+        [[fx + 1.0 - m, fy, fz + m], [fx + 1.0 - m, fy + h, fz + m], [fx + m, fy + h, fz + 1.0 - m], [fx + m, fy, fz + 1.0 - m]],
+    ];
+    let uvs = [Vec2::new(u0, v1), Vec2::new(u0, v0), Vec2::new(u1, v0), Vec2::new(u1, v1)];
+    for pts in quads {
+        let base = verts.len() as u16;
+        for (i, p) in pts.iter().enumerate() {
+            verts.push(Vertex {
+                position: Vec3::new(p[0], p[1], p[2]),
+                uv: uvs[i],
+                color: [c, c, c, 255],
+                normal: Vec4::new(0.0, 1.0, 0.0, torch_l),
+            });
+        }
+        indices.extend_from_slice(&[base, base+2, base+1, base, base+3, base+2]);
+    }
 }
 
 fn make_crack_mesh(bx: i32, by: i32, bz: i32, stage: usize, atlas: &Texture2D) -> Mesh {
@@ -1449,10 +2212,35 @@ fn make_crack_mesh(bx: i32, by: i32, bz: i32, stage: usize, atlas: &Texture2D) -
 }
 
 fn draw_held_block_3d(block: u8, atlas: &Texture2D, sw: f32, sh: f32, swing: f32, bob_t: f32, tint: Color) {
-    // Cubo 3D texturizado proyectado en espacio de pantalla (nunca atraviesa paredes)
     let swing_sin = (swing * std::f32::consts::PI).sin();
     let bob_x = (bob_t * 0.5).cos() * 5.0;
     let bob_y = bob_t.sin().abs() * 7.0;
+
+    // Herramientas, lingotes, plantas y antorchas se muestran como item plano inclinado
+    if !is_placeable(block) || is_cross_plant(block) || block == TORCH {
+        let size = 112.0;
+        let x = sw - 185.0 - swing_sin * 42.0 + bob_x;
+        let y = sh - 150.0 + swing_sin * 30.0 + bob_y;
+        let tile = block_tile(block, 0);
+        let (u0, v0, u1, v1) = tile_uv(tile);
+        let src = Rect::new(
+            u0 * ATLAS_SIZE as f32,
+            v0 * ATLAS_SIZE as f32,
+            (u1 - u0) * ATLAS_SIZE as f32,
+            (v1 - v0) * ATLAS_SIZE as f32,
+        );
+        let rot = -0.35 + swing_sin * 0.85;
+        let c = if block == TORCH { WHITE } else { Color::new(tint.r.max(0.35), tint.g.max(0.35), tint.b.max(0.35), 1.0) };
+        draw_texture_ex(atlas, x, y, c, DrawTextureParams {
+            source: Some(src),
+            dest_size: Some(Vec2::new(size, size)),
+            rotation: rot,
+            ..Default::default()
+        });
+        return;
+    }
+
+    // Cubo 3D texturizado proyectado en espacio de pantalla (nunca atraviesa paredes)
     let cx = sw - 150.0 - swing_sin * 34.0 + bob_x;
     let cy = sh - 125.0 + swing_sin * 26.0 + bob_y;
     let scale = 68.0;
@@ -1490,13 +2278,12 @@ fn draw_held_block_3d(block: u8, atlas: &Texture2D, sw: f32, sh: f32, swing: f32
             (avg_z, n, c, shd)
         })
         .collect();
-    // Pintor: caras traseras primero
     draw_list.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
 
     let mut verts: Vec<Vertex> = Vec::with_capacity(24);
     let mut indices: Vec<u16> = Vec::with_capacity(36);
     for (_, normal, corners, shade) in draw_list.into_iter().skip(3) {
-        let tile = block_tile(block, normal.1);
+        let tile = block_tile_face(block, normal);
         let (u0, v0, u1, v1) = tile_uv(tile);
         let r = (shade * tint.r * 255.0).clamp(0.0, 255.0) as u8;
         let g = (shade * tint.g * 255.0).clamp(0.0, 255.0) as u8;
@@ -1517,6 +2304,34 @@ fn draw_held_block_3d(block: u8, atlas: &Texture2D, sw: f32, sh: f32, swing: f32
     }
     let mesh = Mesh { vertices: verts, indices, texture: Some(atlas.clone()) };
     draw_mesh(&mesh);
+}
+
+fn draw_sky_gradient(sw: f32, sh: f32, sky: Color, sun: f32) {
+    // Degradado suave cenit -> horizonte en el fondo 2D antes del render 3D
+    let zenith = Color::new(
+        (sky.r * 0.52).clamp(0.0, 1.0),
+        (sky.g * 0.62).clamp(0.0, 1.0),
+        (sky.b * 0.92 + 0.06 * sun).clamp(0.0, 1.0),
+        1.0,
+    );
+    let horizon = Color::new(
+        (sky.r * 1.10 + 0.05 * sun).clamp(0.0, 1.0),
+        (sky.g * 1.06 + 0.04 * sun).clamp(0.0, 1.0),
+        (sky.b * 1.02).clamp(0.0, 1.0),
+        1.0,
+    );
+    let bands = 10;
+    let bh = sh / bands as f32;
+    for i in 0..bands {
+        let t = (i as f32 / (bands - 1) as f32).powf(0.9);
+        let c = Color::new(
+            lerp(zenith.r, horizon.r, t),
+            lerp(zenith.g, horizon.g, t),
+            lerp(zenith.b, horizon.b, t),
+            1.0,
+        );
+        draw_rectangle(0.0, i as f32 * bh, sw, bh + 1.0, c);
+    }
 }
 
 fn raycast(world: &World, origin: Vec3, dir: Vec3, max_dist: f32) -> Option<(i32,i32,i32,i32,i32,i32)> {
@@ -1600,8 +2415,8 @@ fn has_floor_support(world: &World, pos: Vec3, hw: f32) -> bool {
     false
 }
 
-fn save_world(world: &World, pos: &Vec3, yaw: f32, pitch: f32, inventory: &Inventory, creative: bool) -> std::io::Result<()> {
-    save_world_to("world.dat", world, pos, yaw, pitch, inventory, creative)
+fn save_world(path: &str, world: &World, pos: &Vec3, yaw: f32, pitch: f32, inventory: &Inventory, creative: bool) -> std::io::Result<()> {
+    save_world_to(path, world, pos, yaw, pitch, inventory, creative)
 }
 
 fn save_world_to<P: AsRef<std::path::Path>>(path: P, world: &World, pos: &Vec3, yaw: f32, pitch: f32, inventory: &Inventory, creative: bool) -> std::io::Result<()> {
@@ -1637,8 +2452,8 @@ fn save_world_to<P: AsRef<std::path::Path>>(path: P, world: &World, pos: &Vec3, 
     std::fs::write(path, data)
 }
 
-fn load_world() -> Option<(World, Vec3, f32, f32, Inventory, bool)> {
-    load_world_from("world.dat")
+fn load_world(path: &str) -> Option<(World, Vec3, f32, f32, Inventory, bool)> {
+    load_world_from(path)
 }
 
 fn load_world_from<P: AsRef<std::path::Path>>(path: P) -> Option<(World, Vec3, f32, f32, Inventory, bool)> {
@@ -1722,7 +2537,7 @@ fn draw_button(rect: Rect, label: &str, enabled: bool) -> bool {
     enabled && hover && pressed
 }
 
-fn draw_title_screen(atlas: &Texture2D) -> &'static str {
+fn draw_title_screen(atlas: &Texture2D, world_slot: usize) -> &'static str {
     // fondo tileado con textura de tierra
     let tile_sz = 96.0;
     let cols = (screen_width()/tile_sz).ceil() as i32;
@@ -1740,23 +2555,26 @@ fn draw_title_screen(atlas: &Texture2D) -> &'static str {
     let tsize = 88.0;
     let td = measure_text(title, None, tsize as u16, 1.0);
     let tx = (screen_width()-td.width)/2.0;
-    let ty = screen_height()*0.22;
+    let ty = screen_height()*0.20;
     draw_text(title, tx+4.0, ty+4.0, tsize, Color::new(0.0,0.0,0.0,0.9));
     draw_text(title, tx, ty, tsize, WHITE);
 
-    let splash = "Minecraft 1.8.9 vibes - en Rust";
+    let splash = "Horizon vibes - en Rust";
     let sd = measure_text(splash, None, 24, 1.0);
     draw_text(splash, (screen_width()-sd.width)/2.0, ty + 36.0, 24.0, YELLOW);
 
-    let bw=320.0; let bh=56.0; let gap=16.0;
-    let bx=(screen_width()-bw)/2.0; let by=screen_height()*0.45;
+    let bw=340.0; let bh=52.0; let gap=12.0;
+    let bx=(screen_width()-bw)/2.0; let by=screen_height()*0.40;
     let mut clicked = "";
-    if draw_button(Rect::new(bx,by,bw,bh), "Jugar", true) { clicked = "play"; }
-    let has_save = std::path::Path::new("world.dat").exists();
-    if draw_button(Rect::new(bx,by+bh+gap,bw,bh), "Continuar", has_save) { clicked = "continue"; }
-    if draw_button(Rect::new(bx,by+2.0*(bh+gap),bw,bh), "Salir", true) { clicked = "quit"; }
+    let slot_label = format!("Ranura: {} ({})", WORLD_SLOT_LABELS[world_slot], WORLD_SLOTS[world_slot]);
+    if draw_button(Rect::new(bx,by,bw,bh), &slot_label, true) { clicked = "cycle_slot"; }
+    let has_save = std::path::Path::new(WORLD_SLOTS[world_slot]).exists();
+    if draw_button(Rect::new(bx,by+(bh+gap),bw,bh), "Continuar mundo", has_save) { clicked = "continue"; }
+    if draw_button(Rect::new(bx,by+2.0*(bh+gap),bw,bh), "Nuevo mundo (seed aleatoria)", true) { clicked = "play_random"; }
+    if draw_button(Rect::new(bx,by+3.0*(bh+gap),bw,bh), "Nuevo mundo clasico (1337)", true) { clicked = "play"; }
+    if draw_button(Rect::new(bx,by+4.0*(bh+gap),bw,bh), "Salir", true) { clicked = "quit"; }
 
-    draw_text("RustCraft 1.1  |  macroquad 0.4  |  F11 fullscreen", 12.0, screen_height()-12.0, 18.0, Color::new(0.85,0.85,0.85,0.9));
+    draw_text("RustCraft 1.2  |  macroquad 0.4  |  F11 fullscreen", 12.0, screen_height()-12.0, 18.0, Color::new(0.85,0.85,0.85,0.9));
     clicked
 }
 
@@ -1853,7 +2671,7 @@ fn draw_creative_palette(atlas: &Texture2D) -> Option<u8> {
     let sh = screen_height();
     draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.0, 0.72));
 
-    let cols = 5usize;
+    let cols = 7usize;
     let rows = (ALL_BLOCKS.len() + cols - 1) / cols;
     let cell = 60.0;
     let gap = 10.0;
@@ -1945,65 +2763,121 @@ fn draw_inventory_overlay(inventory: &mut Inventory, selected_hotbar: usize, atl
     None
 }
 
-fn draw_crafting_overlay(inventory: &mut Inventory, atlas: &Texture2D) -> bool {
+fn draw_survival_bars(health: f32, hunger: f32) {
+    let slot = 52.0;
+    let gap = 4.0;
+    let total = slot * HOTBAR_SLOTS as f32 + gap * (HOTBAR_SLOTS - 1) as f32;
+    let start_x = (screen_width() - total) / 2.0;
+    let y = screen_height() - slot - 38.0;
+    let icon_sz = 14.0;
+    let step = 17.0;
+
+    // 10 corazones de vida (izquierda)
+    for i in 0..10 {
+        let hx = start_x + i as f32 * step;
+        let full = health >= (i * 2 + 2) as f32;
+        let half = !full && health >= (i * 2 + 1) as f32;
+        draw_rectangle(hx - 1.0, y - 1.0, icon_sz + 2.0, icon_sz + 2.0, Color::new(0.08, 0.08, 0.08, 0.8));
+        draw_rectangle(hx, y, icon_sz, icon_sz, Color::new(0.28, 0.12, 0.12, 0.9));
+        if full {
+            draw_rectangle(hx, y, icon_sz, icon_sz, Color::new(0.88, 0.14, 0.16, 1.0));
+            draw_rectangle(hx + 2.0, y + 2.0, 4.0, 3.0, Color::new(1.0, 0.55, 0.55, 0.8));
+        } else if half {
+            draw_rectangle(hx, y, icon_sz * 0.5, icon_sz, Color::new(0.88, 0.14, 0.16, 1.0));
+        }
+    }
+
+    // 10 barras de hambre (derecha)
+    for i in 0..10 {
+        let fx = start_x + total - (i + 1) as f32 * step + (step - icon_sz);
+        let full = hunger >= (i * 2 + 2) as f32;
+        let half = !full && hunger >= (i * 2 + 1) as f32;
+        draw_rectangle(fx - 1.0, y - 1.0, icon_sz + 2.0, icon_sz + 2.0, Color::new(0.08, 0.08, 0.08, 0.8));
+        draw_rectangle(fx, y, icon_sz, icon_sz, Color::new(0.22, 0.16, 0.10, 0.9));
+        if full {
+            draw_rectangle(fx, y, icon_sz, icon_sz, Color::new(0.82, 0.50, 0.22, 1.0));
+            draw_rectangle(fx + 2.0, y + 2.0, 4.0, 3.0, Color::new(1.0, 0.78, 0.45, 0.75));
+        } else if half {
+            draw_rectangle(fx + icon_sz * 0.5, y, icon_sz * 0.5, icon_sz, Color::new(0.82, 0.50, 0.22, 1.0));
+        }
+    }
+}
+
+fn draw_recipe_list_overlay(title: &str, recipes: &[Recipe], inventory: &mut Inventory, atlas: &Texture2D, accent: Color) -> bool {
     let sw = screen_width();
     let sh = screen_height();
     draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.0, 0.75));
 
-    let panel_w = 540.0;
-    let row_h = 66.0;
+    let cols = if recipes.len() > 6 { 2usize } else { 1usize };
+    let rows = (recipes.len() + cols - 1) / cols;
+    let card_w = if cols == 2 { 400.0 } else { 540.0 };
+    let row_h = 60.0;
     let gap = 8.0;
-    let total_h = RECIPES.len() as f32 * (row_h + gap) - gap;
-    let start_x = (sw - panel_w) / 2.0;
-    let start_y = (sh - total_h) / 2.0 - 20.0;
+    let total_w = cols as f32 * card_w + (cols - 1) as f32 * gap;
+    let total_h = rows as f32 * (row_h + gap) - gap;
+    let start_x = (sw - total_w) / 2.0;
+    let start_y = (sh - total_h) / 2.0 - 12.0;
 
-    draw_rectangle(start_x - 20.0, start_y - 60.0, panel_w + 40.0, total_h + 100.0, Color::new(0.15, 0.15, 0.20, 0.96));
-    draw_rectangle_lines(start_x - 20.0, start_y - 60.0, panel_w + 40.0, total_h + 100.0, 3.0, WHITE);
-    let title = "MESA DE CRAFTEO";
-    let td = measure_text(title, None, 28, 1.0);
-    draw_text(title, (sw - td.width) / 2.0, start_y - 24.0, 28.0, WHITE);
+    draw_rectangle(start_x - 20.0, start_y - 56.0, total_w + 40.0, total_h + 92.0, Color::new(0.14, 0.14, 0.19, 0.97));
+    draw_rectangle_lines(start_x - 20.0, start_y - 56.0, total_w + 40.0, total_h + 92.0, 3.0, accent);
+    let td = measure_text(title, None, 26, 1.0);
+    draw_text(title, (sw - td.width) / 2.0, start_y - 22.0, 26.0, WHITE);
 
     let mp = mouse_position();
     let clicked = is_mouse_button_pressed(MouseButton::Left);
     let mut crafted = false;
 
-    for (i, recipe) in RECIPES.iter().enumerate() {
-        let y = start_y + i as f32 * (row_h + gap);
-        let hover = mp.0 >= start_x && mp.0 <= start_x + panel_w && mp.1 >= y && mp.1 <= y + row_h;
+    for (i, recipe) in recipes.iter().enumerate() {
+        let col = i % cols;
+        let row = i / cols;
+        let x = start_x + col as f32 * (card_w + gap);
+        let y = start_y + row as f32 * (row_h + gap);
+        let hover = mp.0 >= x && mp.0 <= x + card_w && mp.1 >= y && mp.1 <= y + row_h;
         let can = inventory.can_craft(recipe);
-        let bg = if !can { Color::new(0.18,0.18,0.18,1.0) } else if hover { Color::new(0.32,0.42,0.32,1.0) } else { Color::new(0.22,0.28,0.22,1.0) };
-        draw_rectangle(start_x, y, panel_w, row_h, bg);
-        draw_rectangle_lines(start_x, y, panel_w, row_h, 2.0, if can && hover { WHITE } else { Color::new(0.4,0.4,0.4,1.0) });
+        let bg = if !can { Color::new(0.18,0.18,0.18,1.0) } else if hover { Color::new(0.30,0.42,0.30,1.0) } else { Color::new(0.22,0.28,0.22,1.0) };
+        draw_rectangle(x, y, card_w, row_h, bg);
+        draw_rectangle_lines(x, y, card_w, row_h, 2.0, if can && hover { WHITE } else { Color::new(0.4,0.4,0.4,1.0) });
 
-        let mut cx = start_x + 12.0;
+        let mut cx = x + 10.0;
         for (block, count) in recipe.inputs {
-            draw_block_icon(atlas, *block, cx, y + 11.0, 44.0);
-            let label = format!("x{}", count);
-            draw_text(&label, cx + 2.0, y + 62.0, 13.0, WHITE);
-            cx += 52.0;
+            draw_block_icon(atlas, *block, cx, y + 8.0, 38.0);
+            draw_text(&format!("x{}", count), cx + 2.0, y + 57.0, 12.0, WHITE);
+            cx += 44.0;
         }
-        cx += 14.0;
-        draw_text("->", cx, y + 40.0, 26.0, WHITE);
-        cx += 44.0;
-        draw_block_icon(atlas, recipe.output_block, cx, y + 11.0, 44.0);
-        let out_label = format!("x{}", recipe.output_count);
-        draw_text(&out_label, cx + 2.0, y + 62.0, 13.0, WHITE);
+        cx += 6.0;
+        draw_text("->", cx, y + 36.0, 22.0, WHITE);
+        cx += 34.0;
+        draw_block_icon(atlas, recipe.output_block, cx, y + 8.0, 38.0);
+        draw_text(&format!("x{}", recipe.output_count), cx + 2.0, y + 57.0, 12.0, WHITE);
         let name = block_name(recipe.output_block);
-        draw_text(name, cx + 54.0, y + 40.0, 20.0, if can { WHITE } else { Color::new(0.5,0.5,0.5,1.0) });
+        draw_text(name, cx + 46.0, y + 35.0, 17.0, if can { WHITE } else { Color::new(0.5,0.5,0.5,1.0) });
 
         if hover && clicked && can {
             if inventory.craft(recipe) { crafted = true; }
         }
     }
-    draw_text("Clic en una receta disponible para fabricar | E/ESC para cerrar", start_x, start_y + total_h + 28.0, 15.0, Color::new(0.8,0.8,0.8,1.0));
+    draw_text("Clic en una receta disponible | E/ESC para cerrar", start_x, start_y + total_h + 24.0, 15.0, Color::new(0.8,0.8,0.8,1.0));
     crafted
+}
+
+fn draw_crafting_overlay(inventory: &mut Inventory, atlas: &Texture2D) -> bool {
+    draw_recipe_list_overlay("MESA DE CRAFTEO", RECIPES, inventory, atlas, WHITE)
+}
+
+fn draw_furnace_overlay(inventory: &mut Inventory, atlas: &Texture2D) -> bool {
+    draw_recipe_list_overlay("HORNO (FUNDICION)", SMELT_RECIPES, inventory, atlas, Color::new(1.0, 0.65, 0.25, 1.0))
 }
 
 #[macroquad::main("RustCraft")]
 async fn main() {
+    // Macroquad por defecto limita cada draw call a 10k vertices / 5k indices y recorta
+    // las mallas grandes (clamping) -> chunks incompletos. Subimos la capacidad para
+    // renderizar los chunks completos, incluidos los transparentes.
+    macroquad::window::gl_set_drawcall_buffer_capacity(65535, 131072);
     let atlas = create_atlas();
     let world_materials = create_world_materials();
     let sounds = load_sounds().await;
+    let mut world_slot: usize = 0;
     let world_seed = WORLD_SEED;
     let mut world = World::new(world_seed);
     let spawn_h = terrain_height(8, 8, world.seed, &world.noise_table) as f32 + 2.0;
@@ -2018,12 +2892,19 @@ async fn main() {
     let mut on_ground = false;
     let mut sprinting: bool;
     let mut bob: f32 = 0.0;
+    let mut health: f32 = 20.0;
+    let mut hunger: f32 = 20.0;
+    let mut peak_y: f32 = spawn_h;
+    let mut hurt_flash: f32 = 0.0;
+    let mut was_in_water = false;
+    let mut torch_fx_timer: f32 = 0.0;
 
     let mut inventory = starter_inventory();
     let mut drops: Vec<ItemDrop> = Vec::new();
     let mut selected: usize = 0;
     let mut inventory_open = false;
     let mut crafting_open = false;
+    let mut furnace_open = false;
     let mut paused = false;
     let mut screen = "title"; // title | playing
     let mut break_cooldown: f32 = 0.0;
@@ -2046,7 +2927,7 @@ async fn main() {
     let mut cloud_t: f32 = 0.0;
     let mut world_time: f32 = 0.0;
 
-    let mut meshes: HashMap<(i32,i32), (Vec<Mesh>, Vec<Mesh>)> = HashMap::new(); // (opaque, transparent)
+    let mut meshes: HashMap<(i32,i32), ChunkMeshData> = HashMap::new();
     let mut loaded: HashSet<(i32,i32)> = HashSet::new();
 
     loop {
@@ -2057,30 +2938,36 @@ async fn main() {
         if screen == "title" {
             set_cursor_grab(false);
             show_mouse(true);
-            let action = draw_title_screen(&atlas);
-            if action == "play" {
+            let action = draw_title_screen(&atlas, world_slot);
+            if action == "cycle_slot" {
+                play_sfx(sounds.as_ref(), |s| &s.click_snd, 0.5);
+                world_slot = (world_slot + 1) % WORLD_SLOTS.len();
+            } else if action == "play" || action == "play_random" {
                 play_sfx(sounds.as_ref(), |s| &s.click_snd, 0.6);
-                world = World::new(world_seed);
+                let new_seed = if action == "play_random" { random_seed() } else { world_seed };
+                world = World::new(new_seed);
                 meshes.clear(); loaded.clear();
                 let sh_spawn = terrain_height(8,8, world.seed, &world.noise_table) as f32 + 2.0;
                 pos = Vec3::new(8.5, sh_spawn, 8.5);
+                peak_y = sh_spawn; health = 20.0; hunger = 20.0; hurt_flash = 0.0;
                 vel_y = 0.0; yaw = 0.0; pitch = -0.15;
                 creative = true; flying = false; last_space_time = 0.0;
                 inventory = starter_inventory();
                 drops.clear();
                 particles.clear();
                 selected = 0;
-                screen = "playing"; paused = false; inventory_open = false; crafting_open = false;
+                screen = "playing"; paused = false; inventory_open = false; crafting_open = false; furnace_open = false;
                 set_cursor_grab(true); show_mouse(false);
             } else if action == "continue" {
                 play_sfx(sounds.as_ref(), |s| &s.click_snd, 0.6);
-                if let Some((nw, np, nyaw, npitch, ninv, ncreative)) = load_world() {
+                if let Some((nw, np, nyaw, npitch, ninv, ncreative)) = load_world(WORLD_SLOTS[world_slot]) {
                     world = nw; pos = np; yaw = nyaw; pitch = npitch; inventory = ninv;
+                    peak_y = np.y; health = 20.0; hunger = 20.0; hurt_flash = 0.0;
                     vel_y = 0.0; creative = ncreative; flying = false; last_space_time = 0.0;
                     mining_target = None; mining_progress = 0.0;
                     drops.clear(); particles.clear();
                     meshes.clear(); loaded.clear();
-                    screen = "playing"; paused = false; inventory_open = false; crafting_open = false;
+                    screen = "playing"; paused = false; inventory_open = false; crafting_open = false; furnace_open = false;
                     set_cursor_grab(true); show_mouse(false);
                 }
             } else if action == "quit" {
@@ -2137,10 +3024,11 @@ async fn main() {
         let to_remove: Vec<(i32,i32)> = loaded.iter().cloned().filter(|c| !needed.contains(c)).collect();
         for c in to_remove { loaded.remove(&c); meshes.remove(&c); }
 
-        // input inventario / crafting / pausa
+        // input inventario / crafting / horno / pausa
         if is_key_pressed(KeyCode::E) && !paused {
-            if crafting_open {
+            if crafting_open || furnace_open {
                 crafting_open = false;
+                furnace_open = false;
                 set_cursor_grab(true); show_mouse(false);
             } else {
                 inventory_open = !inventory_open;
@@ -2151,15 +3039,15 @@ async fn main() {
         if is_key_pressed(KeyCode::Escape) {
             if inventory_open {
                 inventory_open = false; set_cursor_grab(true); show_mouse(false);
-            } else if crafting_open {
-                crafting_open = false; set_cursor_grab(true); show_mouse(false);
+            } else if crafting_open || furnace_open {
+                crafting_open = false; furnace_open = false; set_cursor_grab(true); show_mouse(false);
             } else {
                 paused = !paused;
                 if paused { set_cursor_grab(false); show_mouse(true); }
                 else { set_cursor_grab(true); show_mouse(false); }
             }
         }
-        let ui_open = inventory_open || crafting_open;
+        let ui_open = inventory_open || crafting_open || furnace_open;
 
         if !ui_open && !paused {
             let delta = mouse_delta_position();
@@ -2196,20 +3084,22 @@ async fn main() {
         if is_key_pressed(KeyCode::Equal) || is_key_pressed(KeyCode::KpAdd) { render_dist = (render_dist + 1).min(8); loaded.clear(); meshes.clear(); }
         if is_key_pressed(KeyCode::Minus) || is_key_pressed(KeyCode::KpSubtract) { render_dist = (render_dist - 1).max(2); loaded.clear(); meshes.clear(); }
         if is_key_pressed(KeyCode::F5) {
-            match save_world(&world, &pos, yaw, pitch, &inventory, creative) {
-                Ok(()) => status_msg = "Mundo guardado (world.dat)".to_string(),
+            let path = WORLD_SLOTS[world_slot];
+            match save_world(path, &world, &pos, yaw, pitch, &inventory, creative) {
+                Ok(()) => status_msg = format!("Mundo guardado ({})", path),
                 Err(e) => { eprintln!("[save] error: {e}"); status_msg = "Error al guardar".to_string(); }
             }
             status_timer = 2.5;
         }
         if is_key_pressed(KeyCode::F9) {
-            if let Some((nw, np, nyaw, npitch, ninv, ncreative)) = load_world() {
+            let path = WORLD_SLOTS[world_slot];
+            if let Some((nw, np, nyaw, npitch, ninv, ncreative)) = load_world(path) {
                 world = nw; pos = np; yaw = nyaw; pitch = npitch; inventory = ninv; creative = ncreative;
-                flying = false; mining_target = None; mining_progress = 0.0;
+                peak_y = np.y; flying = false; mining_target = None; mining_progress = 0.0;
                 vel_y = 0.0; drops.clear(); meshes.clear(); loaded.clear();
-                status_msg = "Mundo cargado".to_string(); status_timer = 2.5;
+                status_msg = format!("Mundo cargado ({})", path); status_timer = 2.5;
             } else {
-                status_msg = "No se pudo cargar world.dat".to_string(); status_timer = 2.5;
+                status_msg = format!("No se pudo cargar {}", path); status_timer = 2.5;
             }
         }
 
@@ -2299,17 +3189,72 @@ async fn main() {
             }
         }
 
-        // pasos y aterrizaje
+        // pasos, salpicaduras, aterrizaje, hambre y dano por caida
+        hurt_flash = (hurt_flash - dt * 2.5).max(0.0);
+        if !was_in_water && in_water && !paused && !flying {
+            play_sfx(sounds.as_ref(), |s| &s.splash_snd, 0.65);
+            for i in 0..10 {
+                let ang = (i as f32 / 10.0) * std::f32::consts::TAU;
+                particles.push(Particle {
+                    pos: pos + Vec3::new(ang.cos() * 0.25, 0.2, ang.sin() * 0.25),
+                    vel: Vec3::new(ang.cos() * 1.8, 3.2, ang.sin() * 1.8),
+                    life: 0.45,
+                    max_life: 0.45,
+                    color: Color::new(0.75, 0.88, 1.0, 0.9),
+                    size: 0.09,
+                });
+            }
+            peak_y = pos.y;
+        }
+        was_in_water = in_water;
+
+        if !on_ground && !in_water && !flying && !paused {
+            if pos.y > peak_y { peak_y = pos.y; }
+        }
         let moved_h = ((pos.x - prev_pos.x).powi(2) + (pos.z - prev_pos.z).powi(2)).sqrt();
         if !was_grounded && on_ground && !paused && !flying && !in_water {
-            play_sfx(sounds.as_ref(), |s| &s.step_snd, 0.55);
+            let fall_dist = peak_y - pos.y;
+            if !creative && fall_dist > 3.5 {
+                let dmg = (fall_dist - 3.5).floor().max(1.0);
+                health = (health - dmg).max(0.0);
+                hurt_flash = 0.7;
+                play_sfx(sounds.as_ref(), |s| &s.hurt_snd, 0.75);
+                if health <= 0.0 {
+                    let sh_spawn = terrain_height(8, 8, world.seed, &world.noise_table) as f32 + 2.0;
+                    pos = Vec3::new(8.5, sh_spawn, 8.5);
+                    vel_y = 0.0; health = 20.0; hunger = 20.0;
+                    status_msg = "Has caido! Respawn en el inicio".to_string();
+                    status_timer = 3.0;
+                }
+            } else {
+                let under = world.get(pos.x.floor() as i32, (pos.y - 0.1).floor() as i32, pos.z.floor() as i32);
+                play_material_sfx(sounds.as_ref(), under, 0.45);
+            }
+            peak_y = pos.y;
             step_distance = 0.0;
+        } else if on_ground || flying || in_water {
+            peak_y = pos.y;
+        }
+        if !creative && !paused {
+            if sprinting && moved_h > 0.001 {
+                hunger = (hunger - dt * 0.35).max(0.0);
+            } else if moved_h > 0.001 {
+                hunger = (hunger - dt * 0.04).max(0.0);
+            }
+            if hunger >= 16.0 && health < 20.0 {
+                health = (health + dt * 0.45).min(20.0);
+            }
         }
         if on_ground && moved_h > 0.001 && !paused {
             step_distance += moved_h;
             if step_distance >= 2.2 {
                 step_distance = 0.0;
-                play_sfx(sounds.as_ref(), |s| &s.step_snd, 0.35);
+                let under = world.get(pos.x.floor() as i32, (pos.y - 0.1).floor() as i32, pos.z.floor() as i32);
+                if matches!(under, GRASS|DIRT|LEAVES) {
+                    play_sfx(sounds.as_ref(), |s| &s.step_snd, 0.30);
+                } else {
+                    play_material_sfx(sounds.as_ref(), under, 0.25);
+                }
             }
         } else if !on_ground {
             step_distance = 0.0;
@@ -2335,7 +3280,7 @@ async fn main() {
                             world.set(bx,by,bz,AIR);
                             dirty_chunks.push(World::chunk_key(bx,bz));
                             let dist = (Vec3::new(bx as f32+0.5, by as f32+0.5, bz as f32+0.5) - eye).length();
-                            play_sfx(sounds.as_ref(), |s| &s.break_snd, (0.5 * (1.0 - dist/20.0).max(0.0)).max(0.05));
+                            play_material_sfx(sounds.as_ref(), look_block, (0.55 * (1.0 - dist/20.0).max(0.0)).max(0.06));
                         }
                         break_cooldown = BREAK_COOLDOWN;
                         mining_target = None; mining_progress = 0.0;
@@ -2343,30 +3288,33 @@ async fn main() {
                         mining_target = None; mining_progress = 0.0;
                     }
                 } else if is_mouse_button_down(MouseButton::Left) {
-                    // Supervivencia: minado progresivo segun dureza del bloque con grietas
+                    // Supervivencia: minado progresivo segun dureza y herramienta equipada
                     if look_block != AIR && look_block != WATER && look_block != BEDROCK {
+                        let held_item = inventory.get(selected).map(|s| s.block);
+                        let speed_mul = tool_speed_multiplier(held_item, look_block);
                         let hardness = block_hardness(look_block);
                         if mining_target != Some((bx, by, bz)) {
                             mining_target = Some((bx, by, bz));
                             mining_progress = 0.0;
                             mining_hit_timer = 0.0;
                         }
-                        mining_progress += dt;
+                        mining_progress += dt * speed_mul;
                         mining_hit_timer -= dt;
                         if mining_hit_timer <= 0.0 {
                             mining_hit_timer = 0.20;
                             mining_tick = mining_tick.wrapping_add(13);
                             spawn_hit_particles(&mut particles, bx, by, bz, look_block, 3, mining_tick);
-                            play_sfx(sounds.as_ref(), |s| &s.step_snd, 0.25);
+                            play_material_sfx(sounds.as_ref(), look_block, 0.22);
                         }
                         if mining_progress >= hardness {
                             spawn_break_particles(&mut particles, bx, by, bz, look_block);
                             world.set(bx,by,bz,AIR);
                             dirty_chunks.push(World::chunk_key(bx,bz));
                             let drop_pos = Vec3::new(bx as f32 + 0.5, by as f32 + 0.5, bz as f32 + 0.5);
-                            drops.push(ItemDrop::new(drop_pos, look_block, 1));
+                            let drop_id = block_drop(look_block);
+                            drops.push(ItemDrop::new(drop_pos, drop_id, 1));
                             let dist = (drop_pos - eye).length();
-                            play_sfx(sounds.as_ref(), |s| &s.break_snd, (0.7 * (1.0 - dist/20.0).max(0.0)).max(0.05));
+                            play_material_sfx(sounds.as_ref(), look_block, (0.72 * (1.0 - dist/20.0).max(0.0)).max(0.06));
                             mining_target = None;
                             mining_progress = 0.0;
                             mining_hit_timer = 0.0;
@@ -2378,11 +3326,16 @@ async fn main() {
                     mining_target = None; mining_progress = 0.0; mining_hit_timer = 0.0;
                 }
 
-                // --- Colocar bloque / abrir mesa de crafteo ---
+                // --- Colocar bloque / abrir mesa de crafteo / abrir horno ---
                 if is_mouse_button_pressed(MouseButton::Right) {
                     if look_block == CRAFTING_TABLE {
-                        // Right-click sobre la mesa abre las recetas (no coloca bloque contra ella)
                         crafting_open = true;
+                        furnace_open = false;
+                        inventory_open = false;
+                        set_cursor_grab(false); show_mouse(true);
+                    } else if look_block == FURNACE {
+                        furnace_open = true;
+                        crafting_open = false;
                         inventory_open = false;
                         set_cursor_grab(false); show_mouse(true);
                     } else if place_cooldown <= 0.0 {
@@ -2393,19 +3346,20 @@ async fn main() {
                         let bmax = bmin + Vec3::ONE;
                         let overlaps = pmin.x < bmax.x && pmax.x > bmin.x && pmin.y < bmax.y && pmax.y > bmin.y && pmin.z < bmax.z && pmax.z > bmin.z;
                         let target = world.get(pxp,pyp,pzp);
-                        if !overlaps && (target == AIR || target == WATER) {
-                            let to_place = if creative {
-                                inventory.get(selected).map(|s| s.block)
-                            } else {
-                                inventory.get(selected).filter(|s| s.count > 0).map(|s| s.block)
-                            };
-                            if let Some(block_id) = to_place {
+                        let to_place = if creative {
+                            inventory.get(selected).map(|s| s.block)
+                        } else {
+                            inventory.get(selected).filter(|s| s.count > 0).map(|s| s.block)
+                        };
+                        if let Some(block_id) = to_place {
+                            let allow_overlap = is_cross_plant(block_id) || block_id == TORCH;
+                            if is_placeable(block_id) && (!overlaps || allow_overlap) && (target == AIR || target == WATER || is_cross_plant(target)) {
                                 world.set(pxp,pyp,pzp, block_id);
                                 dirty_chunks.push(World::chunk_key(pxp,pzp));
                                 if !creative { inventory.consume_slot(selected, 1); }
                                 place_cooldown = 0.20;
                                 let distp = (Vec3::new(pxp as f32+0.5, pyp as f32+0.5, pzp as f32+0.5) - eye).length();
-                                play_sfx(sounds.as_ref(), |s| &s.place_snd, (0.6 * (1.0 - distp/20.0).max(0.0)).max(0.05));
+                                play_material_sfx(sounds.as_ref(), block_id, (0.6 * (1.0 - distp/20.0).max(0.0)).max(0.05));
                             }
                         }
                     }
@@ -2468,6 +3422,33 @@ async fn main() {
             let max_r = (render_dist as f32) * (CS as f32);
             (max_r * 0.45, max_r * 0.96)
         };
+        // particulas suaves de llama en antorchas cercanas
+        torch_fx_timer -= dt;
+        if torch_fx_timer <= 0.0 && !paused {
+            torch_fx_timer = 0.22;
+            let px = pos.x.floor() as i32;
+            let py = pos.y.floor() as i32;
+            let pz = pos.z.floor() as i32;
+            for dx in -6..=6 {
+                for dy in -4..=4 {
+                    for dz in -6..=6 {
+                        if world.get(px + dx, py + dy, pz + dz) == TORCH {
+                            let h = hash2(px + dx, pz + dz + (world_time * 10.0) as i32);
+                            if h % 4 == 0 {
+                                particles.push(Particle {
+                                    pos: Vec3::new((px + dx) as f32 + 0.5, (py + dy) as f32 + 0.70, (pz + dz) as f32 + 0.5),
+                                    vel: Vec3::new(0.0, 0.55, 0.0),
+                                    life: 0.45,
+                                    max_life: 0.45,
+                                    color: Color::new(1.0, 0.76, 0.25, 0.95),
+                                    size: 0.07,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
         // actualizar partículas
         let mut pi = 0;
         while pi < particles.len() {
@@ -2479,6 +3460,9 @@ async fn main() {
         }
         // render
         clear_background(fog_color);
+        if !eye_in_water {
+            draw_sky_gradient(sw, sh, sky, sun);
+        }
         let target_fov = if sprinting { 78.0_f32 } else { 70.0_f32 };
         cam_fov += (target_fov - cam_fov) * (dt * 8.0).min(1.0);
         let cam = Camera3D { position: eye, target: eye+forward, up: Vec3::Y, fovy: cam_fov.to_radians(), projection: Projection::Perspective, ..Default::default() };
@@ -2491,7 +3475,22 @@ async fn main() {
             mat.set_uniform("SunTint", vec4(sun_tint.r, sun_tint.g, sun_tint.b, 1.0));
             gl_use_material(mat);
         }
-        for (_k, (opaque, _)) in &meshes { for m in opaque { draw_mesh(m); } }
+        let cam_forward = forward.normalize_or_zero();
+        let cam_right = cam_forward.cross(Vec3::Y).normalize_or_zero();
+        let cam_up = cam_right.cross(cam_forward).normalize_or_zero();
+        let half_fov_y = cam_fov.to_radians() * 0.5;
+        let half_fov_x = (half_fov_y.tan() * sw / sh.max(1.0)).atan();
+        let (cos_fov_x, sin_fov_x) = (half_fov_x.cos(), half_fov_x.sin());
+        let (cos_fov_y, sin_fov_y) = (half_fov_y.cos(), half_fov_y.sin());
+        let cull_max_dist = (render_dist as f32 + 2.5) * CS as f32;
+        // Culling por esfera envolvente del chunk (plano trasero + laterales + distancia)
+        for (&(cx, cz), chunk) in &meshes {
+            if chunk.opaque.is_empty() { continue; }
+            let center = Vec3::new(cx as f32 * CS as f32 + CS as f32 * 0.5, chunk.center_y, cz as f32 * CS as f32 + CS as f32 * 0.5);
+            if is_sphere_visible(center, chunk.radius, eye, cam_forward, cam_right, cam_up, cos_fov_x, sin_fov_x, cos_fov_y, sin_fov_y, cull_max_dist) {
+                for m in &chunk.opaque { draw_mesh(m); }
+            }
+        }
         // drops flotantes (cubos girando con la misma iluminacion y niebla)
         for drop in &drops {
             let bob_d = (drop.age * 3.0).sin() * 0.08;
@@ -2507,7 +3506,20 @@ async fn main() {
             mat.set_uniform("SunTint", vec4(sun_tint.r, sun_tint.g, sun_tint.b, 1.0));
             gl_use_material(mat);
         }
-        for (_k, (_, trans)) in &meshes { for m in trans { draw_mesh(m); } }
+        // Transparentes: misma prueba de visibilidad y orden de lejos a cerca
+        // para que la mezcla alfa (agua/vidrio) sea correcta entre chunks.
+        let mut trans_draw: Vec<(f32, &ChunkMeshData)> = Vec::new();
+        for (&(cx, cz), chunk) in &meshes {
+            if chunk.trans.is_empty() { continue; }
+            let center = Vec3::new(cx as f32 * CS as f32 + CS as f32 * 0.5, chunk.center_y, cz as f32 * CS as f32 + CS as f32 * 0.5);
+            if is_sphere_visible(center, chunk.radius, eye, cam_forward, cam_right, cam_up, cos_fov_x, sin_fov_x, cos_fov_y, sin_fov_y, cull_max_dist) {
+                trans_draw.push(((center - eye).length_squared(), chunk));
+            }
+        }
+        trans_draw.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+        for (_, chunk) in trans_draw {
+            for m in &chunk.trans { draw_mesh(m); }
+        }
         if world_materials.transparent.is_some() { gl_use_default_material(); }
 
         // partículas
@@ -2598,9 +3610,12 @@ async fn main() {
         }
         set_default_camera();
 
-        // Tinte sutil bajo el agua
+        // Tinte sutil bajo el agua / flash rojo de dano
         if eye_in_water {
             draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.06, 0.22, 0.45, 0.34));
+        }
+        if hurt_flash > 0.0 {
+            draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.85, 0.08, 0.08, hurt_flash * 0.38));
         }
 
         // HUD
@@ -2626,13 +3641,23 @@ async fn main() {
         // --- Hotbar (slots reales del inventario, 0..9) ---
         if !ui_open && !paused {
             if let Some((bx, by, bz, _, _, _)) = hit {
-                if world.get(bx, by, bz) == CRAFTING_TABLE {
-                    let tip = "[Click der] Abrir mesa de crafteo";
-                    let twt = measure_text(tip, None, 18, 1.0).width;
-                    draw_text(tip, (sw - twt) / 2.0 + 1.0, cyh + 33.0, 18.0, Color::new(0.0, 0.0, 0.0, 0.75));
-                    draw_text(tip, (sw - twt) / 2.0, cyh + 32.0, 18.0, Color::new(1.0, 0.95, 0.65, 1.0));
+                let tb = world.get(bx, by, bz);
+                let tip = if tb == CRAFTING_TABLE {
+                    Some("[Click der] Abrir mesa de crafteo")
+                } else if tb == FURNACE {
+                    Some("[Click der] Abrir horno")
+                } else {
+                    None
+                };
+                if let Some(t) = tip {
+                    let twt = measure_text(t, None, 18, 1.0).width;
+                    draw_text(t, (sw - twt) / 2.0 + 1.0, cyh + 33.0, 18.0, Color::new(0.0, 0.0, 0.0, 0.75));
+                    draw_text(t, (sw - twt) / 2.0, cyh + 32.0, 18.0, Color::new(1.0, 0.95, 0.65, 1.0));
                 }
             }
+        }
+        if !creative {
+            draw_survival_bars(health, hunger);
         }
         draw_hotbar_hud(selected, &inventory, &atlas);
         if status_timer > 0.0 {
@@ -2642,33 +3667,37 @@ async fn main() {
             draw_text(&status_msg, (sw-tws)/2.0, sh - 118.0, 20.0, Color::new(1.0,1.0,0.6,a));
         }
 
-        // bloque 3D texturizado en mano
+        // bloque 3D texturizado o item en mano
         if !ui_open && !paused {
             if let Some(stack) = inventory.get(selected) {
                 draw_held_block_3d(stack.block, &atlas, sw, sh, swing, bob, sun_tint);
             }
         }
 
-        // pausa / crafting / inventario overlays
+        // pausa / crafting / horno / inventario overlays
         if paused {
             let action = draw_pause_overlay();
             if action == "resume" { play_sfx(sounds.as_ref(), |s| &s.click_snd, 0.6); paused = false; set_cursor_grab(true); show_mouse(false); }
             else if action == "save_quit" {
                 play_sfx(sounds.as_ref(), |s| &s.click_snd, 0.6);
-                if let Err(e) = save_world(&world, &pos, yaw, pitch, &inventory, creative) { eprintln!("[save] error: {e}"); }
-                screen = "title"; paused = false; inventory_open = false; crafting_open = false;
+                if let Err(e) = save_world(WORLD_SLOTS[world_slot], &world, &pos, yaw, pitch, &inventory, creative) { eprintln!("[save] error: {e}"); }
+                screen = "title"; paused = false; inventory_open = false; crafting_open = false; furnace_open = false;
                 set_cursor_grab(false); show_mouse(true);
             }
             else if action == "quit" {
                 play_sfx(sounds.as_ref(), |s| &s.click_snd, 0.6);
-                screen = "title"; paused = false; inventory_open = false; crafting_open = false;
+                screen = "title"; paused = false; inventory_open = false; crafting_open = false; furnace_open = false;
                 set_cursor_grab(false); show_mouse(true);
             }
         }
 
         if crafting_open {
             if draw_crafting_overlay(&mut inventory, &atlas) {
-                play_sfx(sounds.as_ref(), |s| &s.place_snd, 0.6);
+                play_sfx(sounds.as_ref(), |s| &s.wood_snd, 0.6);
+            }
+        } else if furnace_open {
+            if draw_furnace_overlay(&mut inventory, &atlas) {
+                play_sfx(sounds.as_ref(), |s| &s.stone_snd, 0.65);
             }
         } else if inventory_open {
             if creative {
@@ -2832,5 +3861,35 @@ mod tests {
         assert!(seen.contains(&IRON_ORE), "falta IRON_ORE");
         assert!(seen.contains(&GOLD_ORE), "falta GOLD_ORE");
         assert!(seen.contains(&DIAMOND_ORE), "falta DIAMOND_ORE");
+    }
+
+    #[test]
+    fn torch_light_tools_and_furnace() {
+        let mut world = World::new(1337);
+        world.ensure_chunk(0, 0);
+        world.set(8, 2, 8, AIR);
+        world.set(8, 2, 8, TORCH);
+        world.set(9, 2, 8, AIR);
+        let cache = ChunkCache::from_world(&world, 0, 0);
+        let lm = ChunkLightMap::compute(&world, &cache, 0, 0);
+        let (_, torch_here) = lm.sample(8, 2, 8);
+        let (_, torch_next) = lm.sample(9, 2, 8);
+        assert!(torch_here > 0.9, "la antorcha debe emitir luz maxima");
+        assert!(torch_next > 0.7 && torch_next < torch_here, "la luz debe propagarse y decaer");
+
+        assert!(is_tool(WOOD_PICKAXE));
+        assert!(!is_placeable(IRON_INGOT));
+        assert!(!is_placeable(DIAMOND_PICKAXE));
+        assert!(is_placeable(FURNACE));
+        assert!(tool_speed_multiplier(Some(DIAMOND_PICKAXE), STONE) > tool_speed_multiplier(Some(WOOD_PICKAXE), STONE));
+        assert_eq!(block_drop(DIAMOND_ORE), DIAMOND);
+        assert_eq!(block_drop(STONE), COBBLE);
+
+        let mut inv = Inventory::new();
+        inv.add(IRON_ORE, 2);
+        inv.add(COAL_ORE, 2);
+        assert!(inv.can_craft(&SMELT_RECIPES[0]));
+        assert!(inv.craft(&SMELT_RECIPES[0]));
+        assert_eq!(inv.count_of(IRON_INGOT), 1);
     }
 }
